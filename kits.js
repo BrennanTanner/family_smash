@@ -87,7 +87,7 @@ window.RumbleKits = (() => {
   kits.wes.dashFrames=5;
 
   kit("anna-mae","Sleepy Beauty", [.48,5.1,.13,.26,1,5,1.02,1], [
-    shot("Mae Toss","charm","mae",9,10,8,{vy:-4,gravity:.23,returnAt:24,life:85,radius:13,angle:56}),
+    shot("Mae Toss","charm","mae",9,10,8,{vy:-4.4,gravity:.48,bounces:2,returnAt:50,life:116,radius:13,angle:56}),
     rush("Stroller Glide","petal",9.5,10,5,{hop:4,angle:67}),
     rise("Blanket Lift","petal",14.7,4.8,{float:47}),
     guard("Nap Time","charm","reflect",0,{heal:4})
@@ -95,7 +95,7 @@ window.RumbleKits = (() => {
     nair:{name:"Lullaby",fx:"petal",pulse:5,end:17},fair:{name:"Diaper bag",damage:13,start:10,angle:26},
     upSmash:{name:"Toss Up",pulse:5,fx:"charm"},downSmash:{pulse:4,end:17,fx:"petal"},
     bair:{step:-3},throwU:{angle:89,base:9}
-  },["Mae arcs back after contact.","Glide over low attacks.","Hold Jump after rising to drift.","Send shots back and heal on reflect."]);
+  },["Mae bounces twice or returns on hit.","Glide over low attacks.","Hold Jump after rising to drift.","Send shots back and heal on reflect."]);
 
   kit("bryce","Subaru Psycho", [.78,5.8,.067,.12,1,6,1.19,1.08], [
     rush("Bumper Rush","smoke",15,13,7,{armor:10,angle:22}),
@@ -234,5 +234,29 @@ window.RumbleKits = (() => {
     fair:{tip:1.36,angle:28,fx:"slash"},bair:{tip:1.31,fx:"slash"},nair:{fx:"slash2",pulse:5},
     dair:{tip:1.4,fx:"thrust",angle:-70}
   },["Send a crystal wave through a line of rivals.","Space the last part of the blade.","Steer the rising sword combo.","Reflect shots back at extra speed."]);
+  // The charge arc, rising strike, recovery and debris are independent of hit data.
+  const themes = {
+    brennan:  ["#80f5ff","ice","thunder","beef"],
+    wes:      ["#ffcf43","rush","steam","train"],
+    "anna-mae":["#ff9fde","charm","petal","heart"],
+    bryce:    ["#ff973f","smoke","fire2","tire"],
+    blake:    ["#74fdd6","buff","light","card"],
+    hailey:   ["#ffeb74","volley","buff","chalk"],
+    mom:      ["#ff65af","wind2","charm","yarn"],
+    dad:      ["#ffeac4","slash2","bigslash","steel"],
+    magnus:   ["#ffac62","crack","dust","paw"],
+    brant:    ["#47ff94","warp","warp","bits"],
+    jake:     ["#ff7138","fire","steam","pan"],
+    cami:     ["#27ffdf","water","water","paint"],
+    ava:      ["#ed79ff","seal","thunder","rune"],
+    zia:      ["#df67ff","bigslash","slash","prism"]
+  };
+  for (const [id,[color,rising,recovery,motif]] of Object.entries(themes)) {
+    const kit=kits[id];
+    kit.theme={color,motif};
+    kit.moves.upSmash.fx=rising;
+    kit.moves.recover.fx=recovery;
+    kit.moves.upper.fx=rising;
+  }
   return kits;
 })();

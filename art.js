@@ -5,6 +5,17 @@ window.RumbleArt = (() => {
   const playerColors = ["#ff817a", "#9bc0ff", "#ffd368", "#8be4a4"];
   const tau = Math.PI * 2;
   const sprites = new Map();
+  const skins = [
+    {name:"Classic",color:"#fff",filter:"none"},
+    {name:"Shade",color:"#c078ff",filter:"sepia(1) hue-rotate(222deg) saturate(4) brightness(.82)"},
+    {name:"Frost",color:"#67edff",filter:"sepia(.86) hue-rotate(148deg) saturate(3.7) brightness(1.12)"},
+    {name:"Ember",color:"#ff7139",filter:"sepia(.8) hue-rotate(-32deg) saturate(4)"},
+    {name:"Mint",color:"#7dffa4",filter:"sepia(.92) hue-rotate(83deg) saturate(3)"}
+  ];
+  function skinFilter(id,index) {
+    if (id==="ava" && index===1) return "brightness(.035) drop-shadow(0 0 2px #fff) drop-shadow(0 0 5px #d524ff)";
+    return skins[index]?.filter ?? "none";
+  }
   const backdrops = new Map();
   const locations = window.RumbleLocations({ oval, poly, line, star, gradient, seeded });
 
@@ -109,7 +120,9 @@ window.RumbleArt = (() => {
     const tick=Math.max(0,Math.floor(time*sheet.fps));
     const frame=state==="pose" ? Math.min(sheet.frames-1,tick) : tick%sheet.frames;
     const {frameWidth:w,frameHeight:h}=sheet;
+    if (fighter.skin) ctx.filter=skinFilter(fighter.id,fighter.skin);
     ctx.drawImage(image,frame*w,row*h,w,h,x,y,width,height);
+    if (fighter.skin) ctx.filter="none";
     return true;
   }
 
@@ -160,6 +173,7 @@ window.RumbleArt = (() => {
           Math.floor(time*strip.spec.fps)===1) {
         drawItem(ctx,"beef",-13,-63,0,time);
       }
+      if (fighter.skin && !flash) ctx.filter=skinFilter(fighter.id,fighter.skin);
       drawStrip(ctx, fighter, strip, state, time, flash);
       ctx.restore();
       return;
@@ -214,6 +228,7 @@ window.RumbleArt = (() => {
 
   function drawHudIcon(canvas, fighter, kind, facing) {
     const ctx = canvas.getContext("2d");
+    if (fighter.skin) canvas.style.filter=skinFilter(fighter.id,fighter.skin);
     const idle = fighter.sprites?.idle;
     const custom = spriteImage(kind === "stock" ? fighter.stockIcon : fighter.damageIcon);
     const idleImage = spriteImage(idle?.src);
@@ -531,6 +546,52 @@ window.RumbleArt = (() => {
     ctx.restore();
   }
 
+  // Local coordinates follow the attack's facing. These particles never collide.
+  function drawFlourish(ctx,theme,move,size,progress,still) {
+    const {motif,color}=theme;
+    const up=move.boost || ["upper","upSmash","uair"].includes(move.key);
+    const ground=["downSmash","sweep","down"].includes(move.key);
+    const count=still ? 1 : move.smash || move.boost ? 5 : 3;
+    const radius=Math.min(85,size*.42);
+    for (let i=0;i<count;i++) {
+      const side=count===1 ? 0 : 2*i/(count-1)-1;
+      const t=still ? .48 : progress;
+      const spread=side*radius*(.26+.72*t);
+      const lift=radius*(.25+1.4*t-1.15*t*t)*(1-.55*Math.abs(side));
+      ctx.save();
+      ctx.translate(up || ground ? spread : lift,up ? -lift : ground ? -lift*.44 : spread);
+      const scale=(move.smash || move.boost ? .88 : .62)*(.85+.15*Math.cos(i*4));
+      ctx.scale(scale,scale);
+      if (motif==="bits") {
+        ctx.font="bold 14px monospace";
+        ctx.textAlign="center";
+        for (let j=0;j<4;j++) {
+          ctx.fillStyle=j===0 ? "#eafff4" : color;
+          ctx.fillText("01{}<>"[(i+j+Math.floor(t*8))%6],0,24*t-j*11);
+        }
+      } else {
+        ctx.rotate(side*.55+(motif==="beef" || motif==="tire" ? t*tau : 0));
+        if (motif==="paw") {
+          oval(ctx,0,3,7,6,color,ink,1.5);
+          for (const dx of [-9,-3,3,9]) oval(ctx,dx,-9+Math.abs(dx)*.55,2.8,3.6,color,ink,1);
+        } else if (motif==="heart") {
+          poly(ctx,[[0,10],[-11,-1],[-10,-7],[-5,-10],[0,-6],[5,-10],[10,-7],[11,-1]],color,"white",1.5);
+        } else if (motif==="tire") {
+          oval(ctx,0,0,10,10,"#202338",color,2);
+          for (let n=0;n<5;n++) { ctx.rotate(tau/5); line(ctx,[[0,0],[0,7]],"#ceddfc",2); }
+        } else if (motif==="steel") {
+          poly(ctx,[[0,-21],[4,3],[0,12],[-4,3]],"white","#81eaff",1.5);
+          line(ctx,[[-7,7],[7,7]],color,3);
+        } else if (motif==="rune") {
+          ctx.rotate(t*3);
+          oval(ctx,0,0,11,11,"#451279",color,2);
+          star(ctx,0,0,9,"#fff4ff",t*4);
+        } else drawItem(ctx,motif,0,0,0,t*.45+i*.14);
+      }
+      ctx.restore();
+    }
+  }
+
   function drawItem(ctx, item, x, y, velocity, time, fuse) {
     ctx.save();
     ctx.translate(x, y);
@@ -647,5 +708,5 @@ window.RumbleArt = (() => {
     ctx.restore();
   }
 
-  return { stages, platformsAt, groundY: locations.groundY, trafficAt: locations.trafficAt, playerColors, drawFighter, drawStage, drawMenuDiagram, drawMenuPortrait, drawGlove, drawMarker, drawItem, drawCode, drawRifle, drawTracer, drawMagic, drawFangs, drawHudIcon, preload, isReady, oval, line, star };
+  return { stages, platformsAt, groundY: locations.groundY, trafficAt: locations.trafficAt, playerColors, skins, skinFilter, drawFighter, drawStage, drawMenuDiagram, drawMenuPortrait, drawGlove, drawMarker, drawItem, drawFlourish, drawCode, drawRifle, drawTracer, drawMagic, drawFangs, drawHudIcon, preload, isReady, oval, line, star };
 })();

@@ -21,11 +21,13 @@ window.RumbleAudio = (() => {
     dodge:["sweep_quick_1 swipe",.27,.065], grab:["push_fabric",.41],
     throwit:["throw",.34], counter:["sword_clash_2",.48], guard2:["glass_ping_small",.45],
     block:["metal_blunt_tap wood_small_hollow",.42], break:["glass-break",.5],
-    hit:["punch punch_2 punch_3 kick slap",.56,.046],
-    impact:["baseball_hit baseball_hit_2 harsh_thud",.65,.055],
+    hit:["smack punch_2 punch_3 smack kick",.59,.046],
+    impact:["slam wallop smack",.74,.055],
+    drift:["drift",.52,.23], rev:["rev boost",.44,.19],
+    magic:["spell curse",.49,.12], paw:["growl",.43,.16], dogFall:["whimper",.47,.35],
     crash:["metal_clang",.65], boom2:["explosion_large",.46],
-    swing:["whoosh_1 whoosh_2 swipe",.25,.055], smash:["air_burst",.37,.08,.84],
-    blade:["sword_light sword_slice",.38], clang:["sword_clash sword_clash_2",.45],
+    swing:["swish whoosh_1 whoosh_2 swipe",.31,.055], smash:["air_burst swish",.44,.08,.8],
+    blade:["bladeArc saber swish",.48], clang:["sword_clash sword_clash_2",.5],
     thump:["impact_heavy_dull impact_heavy_dull_2",.56],
     ice:["ice_in_water",.27,.21], splash:["water_splashing",.48,.3], skid:["concrete_scrape",.21,.19,1.45],
     lift:["hydraulic_down",.16,.75], pier:["wood_creak_1",.16,.9],
@@ -47,18 +49,24 @@ window.RumbleAudio = (() => {
     brennan:["slide_and_click explosion_quick","impact_heavy_dull","electricity","ice_in_water"],
     wes:["metal_blunt_tap","whoosh_2","hydraulic_up","metal_clang"],
     "anna-mae":["heart_collect","push_fabric","wind-gust","music_box_chime_quick"],
-    bryce:["engine","turbo","engine","record_scratch"],
+    bryce:["engine","launch","turbo","skrrt"],
     blake:["card_draw_1 card_draw_2","card_fan","psx-twinkle","glass_ping_small"],
     hailey:["pencil_scribble","page_turn","jingle_bells_1","book_close"],
     mom:["push_fabric grass_shuffle","elastic_twang","wind-gust","tennis_ball_bounce"],
     dad:["wood_on_wood brick_on_brick","sword_unsheath","sword_slice drill_whizz","metal_blunt_tap bricks_drop"],
-    magnus:["explosion_quick","punch_3","elastic_twang","throw"],
+    magnus:["explosion_quick","growl","howl","throw"],
     brant:["impact_heavy_dull","kick","air_burst","swipe"],
     jake:["pan-hit","sizzle fire_lighting","water_splashing","metal_clang"],
     cami:["plop_quick","splash_quick","plop_quick","paste"],
-    ava:["explosion_large","air_burst","electricity","explosion_quick rocks"],
-    zia:["sword_light","sword_slice","sword_unsheath","sword_clash"]
+    ava:["curse","spell","curse","wallop"],
+    zia:["prismArc","bladeArc","saber","sword_clash"]
   };
+  const picks={
+    brennan:"pickBren",wes:"pickWes","anna-mae":"pickAnna",bryce:"launch",
+    blake:"pickBlake",hailey:"pickHailey",mom:"pickMom",dad:"steel",
+    magnus:"bark",brant:"pickBrant",jake:"pickJake",cami:"pickCami",ava:"pickAva",zia:"prismArc"
+  };
+  for (const [id,key] of Object.entries(picks)) cues["pick."+id]=[key,.6,.09];
   for (const [id,clips] of Object.entries(specials)) {
     ["neutral","side","recover","down"].forEach((key,i) => {
       cues[id+"."+key]=[clips[i],.42,.09];
@@ -127,7 +135,9 @@ window.RumbleAudio = (() => {
     if (move) {
       if (move.special) name=id+"."+move.key;
       else if (move.key==="grab") name="swipe";
-      else if (move.bite) name="thump";
+      else if (id==="bryce") name=move.key==="downSmash" ? "drift" : "rev";
+      else if (id==="ava") name="magic";
+      else if (move.bite) name="paw";
       else if (id==="brennan") name=move.smash ? "impact" : "thump";
       else if (move.claw || id==="zia" || id==="dad") name="blade";
       else name=move.smash ? "smash" : "swing";

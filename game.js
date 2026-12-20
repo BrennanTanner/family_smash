@@ -68,7 +68,7 @@ window.RumbleMatch = (() => {
       hitStop: 0, launched: false, tech: 0, techLock: 0, cancel: 0, airRush: true,
       caught: null, holding: null, holdTime: 0, stale: [], follow: 0,
       combo: 0, comboDamage: 0, comboTime: 0, cue: "", cueTime: 0, cpuWait: 0,
-      lastMove: null, lastDamage: 0, attack: null
+      lastMove: null, lastDamage: 0, attack: null, quoteUntil:0
     };
   }
 
@@ -703,7 +703,7 @@ window.RumbleMatch = (() => {
           else if (m.shot) this.fire(f,m);
           else {
               this.effect(m.fx,box.x,box.y,swingSize(m,box),m.smash || m.special ? 21 : 14,f.facing,
-              (m.step || m.boost || m.guard) ? f : null);
+              (m.step || m.boost || m.guard) ? f : null, f.character.kit.theme, m);
           }
           if (m.recoil) f.damage += m.recoil;
         }
@@ -804,9 +804,9 @@ window.RumbleMatch = (() => {
           x:f.x+f.facing*(f.width*.41+5), y:f.y-(m.roll ? Math.round(m.radius*.9) : f.height*.48),
           ground:m.roll && f.ground===0 && this.config.stage.ridge ? 0 : null,
           vx:f.facing*speed,vy:(m.vy||0)+speed*offset,life:m.life,age:0,
-          bounces:m.bounces||0, radius:m.radius*(1+f.bonus*.79), contacts:new Set()});
+          spin:0, spinDirection:f.facing, bounces:m.bounces||0, radius:m.radius*(1+f.bonus*.79), contacts:new Set()});
       }
-      this.effect(m.fx,f.x+f.facing*32,f.y-f.height*.5,106+f.bonus*50,15,f.facing);
+      this.effect(m.fx,f.x+f.facing*32,f.y-f.height*.5,106+f.bonus*50,15,f.facing,null,f.character.kit.theme,m);
     }
 
     travel(p) {
@@ -825,6 +825,7 @@ window.RumbleMatch = (() => {
         return false;
       }
       if (p.planted) return true;
+      if (p.item==="mae") p.spin += p.spinDirection*(.12+.009*Math.hypot(p.vx,p.vy));
       if (m.returnAt && (p.age >= m.returnAt || p.spent) && !p.reflected) {
         if (!p.returning) { p.contacts.clear(); p.returning = true; }
         const dx = p.owner.x-p.x, dy = p.owner.y-p.owner.height/2-p.y;
@@ -846,7 +847,7 @@ window.RumbleMatch = (() => {
         p.y = this.surfaceY(0,p.x)-7;
       }
       if (!p.returning && (p.vy >= 0 || terrain) && (m.roll || m.trap || m.bounces)) {
-        const h = m.roll ? Math.round((p.radius || 10)*.9) : m.item==="beef" ? 15 : 7;
+        const h = m.roll ? Math.round((p.radius || 10)*.9) : m.item==="beef" ? 15 : m.item==="mae" ? p.radius : 7;
         const surface = this.platforms.findIndex(([x,y,w],i) =>
           p.x >= x && p.x <= x+w && (i===0 && this.config.stage.ridge
             ? (m.roll && p.ground===i) || p.y+h >= this.surfaceY(i,p.x)
@@ -860,6 +861,16 @@ window.RumbleMatch = (() => {
             p.vx = p.vy = 0;
             this.effect("seal",p.x,p.y,58,15);
           } else if (m.roll) p.vy = 0;
+          else if (m.item==="mae") {
+            if (!p.bounces) p.spent=true;
+            else {
+              p.bounces--;
+              p.vx*=.8;
+              p.vy=-Math.max(2.4,Math.abs(p.vy)*.72);
+              this.effect("petal",p.x,p.y,56,12);
+              this.callbacks.sound("tap",{x:p.x,gain:.55});
+            }
+          }
           else if (m.item==="grenade") {
             p.vx*=.52;
             p.vy=-Math.abs(p.vy)*.56;
@@ -1037,12 +1048,16 @@ window.RumbleMatch = (() => {
       this.effect("defeat",clamp(f.x,58,width-58),clamp(f.y,65,height-110),248,34);
       this.shake = 18;
       f.falls++;
-      if (f.lastHit && this.tickNumber - f.lastHit.frame < 300) this.fightersBySide.get(f.lastHit.side).kos++;
+      if (f.lastHit && this.tickNumber - f.lastHit.frame < 300) {
+        const scorer=this.fightersBySide.get(f.lastHit.side);
+        scorer.kos++;
+        scorer.quoteUntil=this.tickNumber+138;
+      }
       else f.selfDestructs++;
       if (this.config.mode !== "training" && --f.stocks === 0) f.eliminatedAt = this.tickNumber;
       f.respawn = 66;
       if (this.config.stage.id==="westport" && f.y>height) this.callbacks.sound("splash",{x:f.x});
-      this.callbacks.sound("ko",{x:f.x});
+      this.callbacks.sound(f.character.id==="magnus" ? "dogFall" : "ko",{x:f.x});
     }
 
     checkEnd() {
@@ -1180,13 +1195,13 @@ window.RumbleMatch = (() => {
       f.cueTime = 36;
     }
 
-    effect(key,x,y,size,life,facing=1,anchor=null) {
+    effect(key,x,y,size,life,facing=1,anchor=null,theme=null,move=null) {
       const image = strips.get(key);
       if (!image) return;
       if (this.effects.length>=42) this.effects.shift();
       y -= size*(effectLift[key] || 0);
       const behind = !!anchor || backEffects.has(key) || (size>=160 && (key==="boom" || key==="boom2"));
-      this.effects.push({image,x,y,dx:x-(anchor?.x||0),dy:y-(anchor?.y||0),size,life,age:0,facing,anchor,behind});
+      this.effects.push({image,theme,move,x,y,dx:x-(anchor?.x||0),dy:y-(anchor?.y||0),size,life,age:0,facing,anchor,behind});
     }
 
     burst(x, y, color, count, speed) {
@@ -1249,6 +1264,7 @@ window.RumbleMatch = (() => {
         } else art.oval(ctx,p.x-p.vx,p.y,p.radius*1.3,7,tone+"85",null);
         ctx.save();
         ctx.translate(p.x,p.y);
+        if (p.item==="mae" && !this.config.reduceMotion) ctx.rotate(p.spin);
         const scale = p.radius/11;
         ctx.scale(scale,scale);
         art.drawItem(ctx,p.item,0,0,p.vx,p.item==="mae" ? p.age/60 : time,p.move.fuse-p.age);
@@ -1261,7 +1277,41 @@ window.RumbleMatch = (() => {
         art.star(ctx, p.x, p.y, p.size * (.5 + ctx.globalAlpha), p.color, p.angle + time);
       }
       ctx.globalAlpha = 1;
+      for (const f of this.fighters) {
+        if (f.quoteUntil>this.tickNumber && active(f) && f.character.tagline) this.drawQuote(f);
+      }
       if (this.config.mode === "training") this.drawTraining();
+      ctx.restore();
+    }
+
+    drawQuote(f) {
+      const ctx=this.ctx;
+      ctx.save();
+      ctx.font="bold 17px system-ui";
+      ctx.textAlign="center";
+      const lines=[""];
+      for (const word of f.character.tagline.split(" ")) {
+        const text=(lines.at(-1)+" "+word).trim();
+        if (ctx.measureText(text).width>260 && lines.at(-1)) lines.push(word);
+        else lines[lines.length-1]=text;
+      }
+      const w=Math.min(290,Math.max(...lines.map(line=>ctx.measureText(line).width))+24);
+      const h=lines.length*21+12;
+      const x=clamp(f.x,w/2+6,width-w/2-6),y=clamp(f.y-f.height-50-h,8,height-h-8);
+      ctx.globalAlpha=Math.min(1,(f.quoteUntil-this.tickNumber)/18);
+      ctx.beginPath();
+      ctx.roundRect(x-w/2,y,w,h,10);
+      ctx.fillStyle="#080f26ee";
+      ctx.fill();
+      ctx.lineWidth=2;
+      ctx.strokeStyle=sides[f.side];
+      ctx.stroke();
+      const tip=clamp(f.x,x-w/2+13,x+w/2-13);
+      ctx.beginPath();
+      ctx.moveTo(tip-7,y+h);ctx.lineTo(tip,y+h+9);ctx.lineTo(tip+7,y+h);
+      ctx.fillStyle=sides[f.side];ctx.fill();
+      ctx.fillStyle="white";
+      lines.forEach((line,i)=>ctx.fillText(line,x,y+22+21*i,w-18));
       ctx.restore();
     }
 
@@ -1285,6 +1335,9 @@ window.RumbleMatch = (() => {
         ctx.scale(e.facing,1);
         ctx.globalAlpha = (this.config.reduceMotion ? .42 : behind ? .84 : .96)*effectFade(progress);
         ctx.drawImage(image,index*cell,0,cell,cell,-size/2,-size/2,size,size);
+        if (e.theme && (e.move.smash || e.move.special || ["upper","running","uair"].includes(e.move.key))) {
+          art.drawFlourish(ctx,e.theme,e.move,size,progress,this.config.reduceMotion);
+        }
         ctx.restore();
       }
       ctx.restore();
@@ -1395,16 +1448,14 @@ window.RumbleMatch = (() => {
       if (f.charging && f.character.id!=="ava") {
         const top = f.charging==="upSmash", low = f.charging==="downSmash";
         art.star(ctx,f.x+(top ? 0 : (f.width/2+7)*f.facing),
-          top ? f.y-f.height-4 : low ? f.y-7 : centerY,7+f.charge*.24,"#ffdb81",time*4);
+          top ? f.y-f.height-4 : low ? f.y-7 : centerY,7+f.charge*.24,f.character.kit.theme.color,time*4);
       }
       if (m && live(f) && !m.shot && !m.guard && !m.throw) {
         const b = this.box(f,m);
         ctx.save();
         ctx.translate(b.x,b.y);
         const visibility = effectFade((f.moveFrame-m.start)/(m.end-m.start+1));
-        ctx.strokeStyle = f.character.id==="ava" ? "#ed79ff" : f.character.id==="magnus" ? "#ff9e45"
-          : f.character.id==="mom" ? "#ff65af" : f.character.id==="cami" ? "#ff3896"
-          : f.character.id==="zia" ? "#df67ff" : m.smash ? "#ffac00" : "#27edff";
+        ctx.strokeStyle = f.character.kit.theme.color;
         ctx.lineWidth = m.smash ? 8 : 5;
         ctx.globalAlpha = visibility*(this.config.reduceMotion ? .4 : .86);
         ctx.beginPath();

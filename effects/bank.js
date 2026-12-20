@@ -8,7 +8,6 @@ window.RumbleBank = {
   "thrust",
   "charge",
   "throwit",
-  "arrow",
   "volley",
   "shot",
   "hit",
@@ -42,10 +41,8 @@ window.RumbleBank = {
   "petal",
   "warp",
   "buff",
-  "debuff",
   "stun",
   "charm",
-  "seal",
-  "levelup"
+  "seal"
  ]
 };

@@ -6,6 +6,7 @@ window.RumbleSelect = class FighterSelect {
     this.art = window.RumbleArt;
     this.grid = root.querySelector("#fighter-grid");
     this.panels = root.querySelector("#player-panels");
+    this.banner = root.querySelector("#ready-banner");
     this.advance = root.querySelector("#choose-stage");
     this.characters = new Map(roster.map(fighter => [fighter.id, fighter]));
     this.slots = [];
@@ -54,7 +55,7 @@ window.RumbleSelect = class FighterSelect {
     this.slots = this.art.playerColors.map((color, side) => {
       const opponent = mode !== "versus" && side === 1;
       return {
-        side, color, label: "P" + (side + 1),
+        side, color, label: "P" + (side + 1), skin:0, point:null,
         kind: opponent ? (mode === "solo" ? "cpu" : "dummy") : "na",
         pick: opponent ? this.randomPick() : null, actor: null,
         origin: null, owner: null, poseAt: null, hover: null
@@ -67,7 +68,21 @@ window.RumbleSelect = class FighterSelect {
   }
 
   fighters() {
-    return this.slots.map(slot => this.characters.get(slot.pick) ?? null);
+    return this.slots.map(slot => slot.pick ? {...this.characters.get(slot.pick), skin:slot.skin} : null);
+  }
+
+  chooseSkin(slot,step=0) {
+    const used=new Set(this.slots.filter(s=>s!==slot && s.pick===slot.pick).map(s=>s.skin));
+    const count=this.art.skins.length;
+    slot.skin=(slot.skin+step+count)%count;
+    while (used.has(slot.skin)) slot.skin=(slot.skin+(step || 1)+count)%count;
+  }
+
+  changeSkin(actor,step,slot=this.slots.find(s=>s.actor===actor)) {
+    if (!slot?.pick) return;
+    this.chooseSkin(slot,step);
+    this.sound("tap");
+    this.update();
   }
 
   settings() {
@@ -119,6 +134,10 @@ window.RumbleSelect = class FighterSelect {
     if (slot.kind === "na") {
       slot.kind = "cpu";
       slot.pick = this.randomPick();
+      slot.skin=0;
+      slot.point=null;
+      this.chooseSkin(slot);
+      this.sound("pick."+slot.pick);
       slot.poseAt = performance.now();
     } else if (slot.kind === "cpu") {
       slot.kind = "player";
@@ -186,7 +205,11 @@ window.RumbleSelect = class FighterSelect {
       }
       host.append(portrait, tag, captions);
       Object.assign(slot, { host, portrait, tag, caption, name, status, description, puck, shown:null, shownKind:null });
-      return host;
+      const panel=this.element("div","player-card");
+      const skinButton=slot.skinButton=this.element("button","skin-button");
+      skinButton.dataset.skin=slot.side;
+      panel.append(host,skinButton);
+      return panel;
     }));
     this.update();
   }
@@ -194,6 +217,14 @@ window.RumbleSelect = class FighterSelect {
   update() {
     for (const slot of this.slots) {
       const { host, tag, puck } = slot;
+      slot.skinButton.hidden=!slot.pick;
+      if (slot.pick) {
+        const skin=this.art.skins[slot.skin];
+        const name=slot.pick==="ava" && skin.name==="Shade" ? "Monster" : skin.name;
+        slot.skinButton.textContent=name+" ›";
+        slot.skinButton.style.setProperty("--swatch",skin.color);
+        slot.skinButton.setAttribute("aria-label",slot.label+" skin "+name+", change skin");
+      }
       const type = {na:"N/A", cpu:"CPU", dummy:"Dummy", player:"Player"}[slot.kind];
       host.classList.toggle("is-empty", slot.kind === "na");
       host.classList.toggle("is-held", Boolean(slot.owner));
@@ -207,16 +238,28 @@ window.RumbleSelect = class FighterSelect {
       const destination = slot.owner ? this.layer : this.cells.get(slot.pick).tokens;
       if (puck.parentElement !== destination) destination.append(puck);
       puck.classList.toggle("is-carried", Boolean(slot.owner));
+      if (!slot.owner) {
+        const point=slot.point ?? {x:.22+.56*(slot.side%2),y:slot.side<2 ? .25 : .72};
+        puck.style.left=point.x*100+"%";
+        puck.style.top=point.y*100+"%";
+      }
       puck.tabIndex = slot.owner ? -1 : 0;
       if (slot.owner && document.activeElement === puck) puck.blur();
       puck.setAttribute("aria-label", slot.label + " puck" + (slot.pick ? " on " + this.characters.get(slot.pick).name : ""));
     }
-    this.advance.disabled = !this.ready();
+    const ready = this.ready();
+    if (ready && this.banner.hidden) this.sound("ready");
+    this.banner.hidden = this.advance.disabled = !ready;
     this.paint(performance.now());
   }
 
   activate(actor, target) {
     if (!target || !this.root.contains(target)) return false;
+    const skin=target.closest("[data-skin]");
+    if (skin) {
+      this.changeSkin(actor,1,this.slots[Number(skin.dataset.skin)]);
+      return true;
+    }
     const panel = target.closest("[data-slot]");
     if (panel) {
       this.cycle(this.slots[Number(panel.dataset.slot)], actor);
@@ -245,11 +288,32 @@ window.RumbleSelect = class FighterSelect {
   }
 
   drop(slot, pick, restore = false) {
+    if (!restore) {
+      const rect=this.cells.get(pick).cell.getBoundingClientRect();
+      const x=slot.owner.x-rect.left, y=slot.owner.y-rect.top;
+      const inside=x>=0 && x<=rect.width && y>=0 && y<=rect.height;
+      slot.point=inside ? {x:x/rect.width,y:y/rect.height} : {x:.5,y:.5};
+      if (slot.origin!==pick) slot.skin=0;
+    }
     slot.pick = pick;
+    // Keep the drop point unless another token would cover its center.
+    const cell=this.cells.get(pick).cell.getBoundingClientRect();
+    const others=this.slots.filter(s=>s!==slot && s.pick===pick);
+    const occupied=point=>others.some(s=>{
+      const r=s.puck.getBoundingClientRect();
+      return Math.hypot(cell.left+point.x*cell.width-r.left-r.width/2,
+        cell.top+point.y*cell.height-r.top-r.height/2)<r.width*.72;
+    });
+    if (slot.point && occupied(slot.point)) {
+      const options=[.22,.78].flatMap(x=>[.25,.75].map(y=>({x,y})));
+      const distance=p=>Math.hypot(p.x-slot.point.x,p.y-slot.point.y);
+      slot.point=options.sort((a,b)=>distance(a)-distance(b)).find(p=>!occupied(p)) ?? slot.point;
+    }
+    this.chooseSkin(slot);
     if (!restore) slot.poseAt = performance.now();
     slot.owner = null;
     slot.origin = null;
-    this.sound(restore ? "back" : "place");
+    this.sound(restore ? "back" : "pick."+pick);
     this.update();
   }
 
@@ -315,6 +379,7 @@ window.RumbleSelect = class FighterSelect {
         slot.status.textContent = fighter?.kit.style ?? "";
         slot.description.textContent = fighter?.description ?? "";
       }
+      portrait.style.filter=this.art.skinFilter(fighter?.id,slot.pick ? slot.skin : 0);
       if (!fighter) continue;
       if (!fighter.menu) continue;
       const pose = fighter.menu;

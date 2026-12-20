@@ -1,3 +1,11 @@
 # Godot 4+ specific ignores
 .godot/
 tools/node_modules/
+
+# Local packages and editing projects
+*.zip
+/ArtBackup/
+/BeforeFamilyMove/
+/FamilyStudio/
+/JakeStudio/
+/subaru-impreza-sti/

@@ -16,7 +16,7 @@
     ["Aim / Drop", ["W", "S"], ["↑", "↓"], ["T", "G"], ["Num 8", "Num 5"], "Left stick / D-pad"],
     ["Jump", ["Space"], ["Right Shift"], ["V"], ["Num 0"], "A / Cross"],
     ["Light", ["U"], ["J"], ["B"], ["Num 1"], "X / Square"],
-    ["Smash (Heavy)", ["I"], ["K"], ["N"], ["Num 2"], "Y / Triangle"],
+    ["Smash (Heavy)", ["I"], ["K"], ["N"], ["Num 2"], "Y / Triangle or R stick"],
     ["Special", ["O"], ["L"], ["M"], ["Num 3"], "B / Circle"],
     ["Shield / Dodge", ["P"], [";"], ["R"], ["Num 7"], "LB / RB"],
     ["Grab", ["P + U"], ["; + J"], ["R + B"], ["7 + 1"], "Shield + Light"],
@@ -273,6 +273,13 @@
   }
 
   function renderControls() {
+    const glyphs = {
+      "Left stick / D-pad":["l_stick dpad","l_stick dpad"],
+      "A / Cross":["a","cross"], "X / Square":["x","square"],
+      "Y / Triangle or R stick":["y r_stick","triangle r_stick"], "B / Circle":["b","circle"],
+      "LB / RB":["lb rb","l1 r1"], "Shield + Light":["lb a","l1 cross"],
+      "Start / Options":["menu","options"]
+    };
     $("bindings").replaceChildren(...bindings.map(([action, p1, p2, p3, p4, pad]) => {
       const row = element("tr");
       row.append(element("td", "", action));
@@ -284,7 +291,20 @@
         });
         row.append(column);
       }
-      row.append(element("td", "", pad));
+      const column=element("td","pad-binding");
+      glyphs[pad].forEach((keys,i)=>{
+        const group=element("span","pad-icons");
+        keys.split(" ").forEach((key,index)=>{
+          if (index && action==="Grab") group.append("+");
+          const icon=element("img");
+          icon.src="sprites/controls/"+(i ? "ps5/" : "xboxseries/")+key+".png";
+          icon.alt=(i ? "PlayStation " : "Xbox ")+key.replaceAll("_"," ");
+          group.append(icon);
+        });
+        column.append(group);
+      });
+      column.append(element("small","",pad));
+      row.append(column);
       return row;
     }));
   }
@@ -310,7 +330,8 @@
       left: horizontal < -.35 || button(14), right: horizontal > .35 || button(15),
       up: vertical < -.35 || button(12), down: vertical > .35 || button(13),
       jump: button(0), light: button(2), heavy: button(3), special: button(1),
-      shield: button(4) || button(5) || button(6) || button(7), start: button(9)
+      shield: button(4) || button(5) || button(6) || button(7), start: button(9),
+      previousSkin:button(4), nextSkin:button(5)
     };
   }
 
@@ -562,6 +583,14 @@
     else if (screen !== "home") show("home");
   }
 
+  function quickStart() {
+    if ((screen !== "select" && screen !== "stages") || !selection.ready()) return false;
+    unlockAudio();
+    sound("select");
+    startMatch();
+    return true;
+  }
+
   function pollUI(now) {
     if (screen==="results") paintResults(now);
     if (screen === "stages" && !motionQuery.matches && now-previewFrame>=1000/30) {
@@ -572,9 +601,9 @@
     const previous = padMenu;
     padMenu = new Map(connectedPads.map(device => [device.index, padInput(device)]));
     const pressed = (id, action) => padMenu.get(id)?.[action] && !previous.get(id)?.[action];
-    if (screen === "arena" && connectedPads.some(device => pressed(device.index, "start"))) {
-      unlockAudio();
-      togglePause();
+    if (connectedPads.some(device => pressed(device.index,"start"))) {
+      if (screen === "arena") { unlockAudio(); togglePause(); }
+      else quickStart();
     }
     if (screen === "select") {
       for (const actor of keyHands) {
@@ -604,7 +633,9 @@
         }
         actor.update(now, pad);
         actor.refresh();
-        if (pressed(id,"jump")) {
+        if (pressed(id,"previousSkin") || pressed(id,"nextSkin")) {
+          selection.changeSkin(actor,pressed(id,"previousSkin") ? -1 : 1);
+        } else if (pressed(id,"jump")) {
           unlockAudio();
           actor.activate();
         } else if (pressed(id,"special")) menuBack(actor);
@@ -657,7 +688,7 @@
       sound("tap");
     });
   }
-  $("choose-stage").addEventListener("click", () => { sound("ready"); show("stages"); });
+  $("choose-stage").addEventListener("click", () => { sound("select"); show("stages"); });
   $("controls-back").addEventListener("click", () => { sound("back"); show(controlsOrigin); });
   $("rules").addEventListener("change", () => sound("tap"));
   $("start-match").addEventListener("click", () => { sound("select"); startMatch(); });
@@ -693,6 +724,11 @@
   document.addEventListener("pointerdown", unlockAudio, {capture:true});
   document.addEventListener("keydown", event => {
     if (!event.repeat) unlockAudio();
+    if (event.code === "Enter" && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey &&
+        !event.target.matches?.("select, input") && quickStart()) {
+      event.preventDefault();
+      return;
+    }
     if (screen !== "arena" || match?.paused) {
       if (event.code === "Escape" && screen !== "home" && !event.repeat) {
         event.preventDefault();
@@ -711,7 +747,8 @@
           actor.directions.set(event.code, direction);
           actor.held.add(event.code);
           actor.mode = "keys";
-        } else if (event.code === "Enter" || event.code === layout.jump || event.code === layout.light) actor.activate();
+        } else if (event.code === layout.shield) selection.changeSkin(actor,1);
+        else if (event.code === "Enter" || event.code === layout.jump || event.code === layout.light) actor.activate();
       } else if (hand.keyDown(event)) event.preventDefault();
       return;
     }
