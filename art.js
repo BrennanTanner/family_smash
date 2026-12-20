@@ -5,17 +5,64 @@ window.RumbleArt = (() => {
   const playerColors = ["#ff817a", "#9bc0ff", "#ffd368", "#8be4a4"];
   const tau = Math.PI * 2;
   const sprites = new Map();
-  const skins = [
-    {name:"Classic",color:"#fff",filter:"none"},
-    {name:"Shade",color:"#c078ff",filter:"sepia(1) hue-rotate(222deg) saturate(4) brightness(.82)"},
-    {name:"Frost",color:"#67edff",filter:"sepia(.86) hue-rotate(148deg) saturate(3.7) brightness(1.12)"},
-    {name:"Ember",color:"#ff7139",filter:"sepia(.8) hue-rotate(-32deg) saturate(4)"},
-    {name:"Mint",color:"#7dffa4",filter:"sepia(.92) hue-rotate(83deg) saturate(3)"}
-  ];
-  function skinFilter(id,index) {
-    if (id==="ava" && index===1) return "brightness(.035) drop-shadow(0 0 2px #fff) drop-shadow(0 0 5px #d524ff)";
-    return skins[index]?.filter ?? "none";
+  // Slots 1 and 2 are costumes. Slots 3 and 4 are full material palettes.
+  const wardrobe = {
+    "brennan": [["Santa","#cc1730"],["Buccaneer","#f5e8bc"],["Ranch Hand","#327e9e"],["Freezer Burn","#395478"]],
+    "wes": [["Conductor","#1a3771"],["Mushroom","#e52e2d"],["Railway Mint","#3ab59e"],["Signal Red","#e2372e"]],
+    "anna-mae": [["Expecting","#d75b89"],["Zombie","#9bd56e"],["Bluebonnet","#4477d3"],["Autumn","#b84b32"]],
+    "bryce": [["Patrol","#f1f5ff"],["Taxi","#ffba19"],["Rally Red","#ca142c"],["Night Run","#52278e"]],
+    "blake": [["Groom","#ffcf14"],["Hawaiian","#13aca2"],["Ivy League","#136753"],["Plum Suit","#7e3268"]],
+    "hailey": [["Bride","#fffdf6"],["Witch","#4a2164"],["Chalkboard","#286555"],["Berry","#ba2963"]],
+    "mom": [["T-Rex","#4ea044"],["Queen Bee","#f8bf23"],["Lilac","#a664cb"],["Seaside","#248897"]],
+    "dad": [["Vaquero","#bb2d21"],["Workday","#203968"],["Denim","#387cc9"],["Lodge","#93232c"]],
+    "magnus": [["Rat Suit","#807991"],["Hot Dog","#ba4928"],["Panda","#fcf5dd"],["Fox","#d95326"]],
+    "brant": [["Snowboard","#ff4127"],["Cyberpunk","#a81b68"],["Terminal","#134c39"],["Firewall","#c51d38"]],
+    "jake": [["Beach Day","#101018"],["Royal Chef","#512686"],["Marinara","#bd221e"],["Mint Chip","#51cdb5"]],
+    "cami": [["Backpacker","#ff8026"],["Tinkerer","#f7b73e"],["Cotton Candy","#f37ec0"],["Pottery","#c66739"]],
+    "ava": [["Monster","#9f30ff"],["Pumpkin","#ff7212"],["Bubblegum","#ff6890"],["Bumble","#ffd738"]],
+    "zia": [["Princess","#f478ba"],["Dragon Guard","#941e30"],["Moonlight","#608cde"],["Jade","#26b989"]]
+  };
+  function skinInfo(id,slot) {
+    const [name,color]=wardrobe[id]?.[slot-1] ?? ["Classic","#fff"];
+    return {name,color};
   }
+
+  // Load only the outfits players browse, keeping the live GIF sheets independent.
+  const looks=new Map();
+  function costumeSheet(id,slot) {
+    const src="sprites/costumes/"+id+"/"+slot+".webp";
+    if (!looks.has(src)) {
+      if (looks.size>=8) looks.delete(looks.keys().next().value);
+      const image=new Image();
+      image.src=src;
+      looks.set(src,image);
+    }
+    const image=looks.get(src);
+    return image.complete && image.naturalWidth ? image : null;
+  }
+
+  // Union of all idle frames per fighter [left, right, height above anchor].
+  // Keep every costume at the same scale, including tails and held items.
+  const previewBounds = {
+    brennan:[44,88,78], wes:[48,89,60], "anna-mae":[47,90,69], bryce:[18,114,41],
+    blake:[44,95,69], hailey:[38,97,80], mom:[32,90,56], dad:[45,94,70],
+    magnus:[17,91,45], brant:[25,104,80], jake:[48,103,65], cami:[34,93,76],
+    ava:[47,86,48], zia:[47,108,60]
+  };
+  function drawSkinPreview(canvas,fighter,slot,time) {
+    const sheet=slot ? costumeSheet(fighter.id,slot) : bitmap(fighter.sprites.idle.src);
+    const ctx=canvas.getContext("2d");
+    ctx.clearRect(0,0,128,128);
+    if (!sheet) return;
+    ctx.imageSmoothingEnabled=false;
+    const spec=fighter.sprites.idle;
+    const frame=Math.floor(time*spec.fps)%spec.frames;
+    const [left,right,height]=previewBounds[fighter.id];
+    const scale=Math.min(108/height,118/(right-left));
+    const x=64-(left+right)*scale/2, y=62-(spec.anchorY-height/2)*scale;
+    ctx.drawImage(sheet,frame*128,0,128,128,x,y,128*scale,128*scale);
+  }
+
   const backdrops = new Map();
   const locations = window.RumbleLocations({ oval, poly, line, star, gradient, seeded });
 
@@ -120,15 +167,14 @@ window.RumbleArt = (() => {
     const tick=Math.max(0,Math.floor(time*sheet.fps));
     const frame=state==="pose" ? Math.min(sheet.frames-1,tick) : tick%sheet.frames;
     const {frameWidth:w,frameHeight:h}=sheet;
-    if (fighter.skin) ctx.filter=skinFilter(fighter.id,fighter.skin);
     ctx.drawImage(image,frame*w,row*h,w,h,x,y,width,height);
-    if (fighter.skin) ctx.filter="none";
     return true;
   }
 
   let flashLayer;
   function drawStrip(ctx, fighter, strip, state, time, flash) {
-    const { spec, image, frameWidth, frameHeight, frames, row } = strip;
+    const { spec, frameWidth, frameHeight, frames, row } = strip;
+    const image=(fighter.skin && costumeSheet(fighter.id,fighter.skin)) || strip.image;
     const playOnce = ["pose", "attack", "special", "recover", "hurt"].includes(state);
     const step = Math.floor(Math.max(0, time) * (spec.fps ?? 12));
     const loop = spec.loop ?? !playOnce;
@@ -138,6 +184,7 @@ window.RumbleArt = (() => {
     const drawWidth = (spec.drawWidth ?? baseHeight * frameWidth / frameHeight)
       * (spec.referenceWidth ? fighter.width / spec.referenceWidth : 1);
     const anchor = (spec.anchorY ?? frameHeight) * drawHeight / frameHeight;
+    if (fighter.id==="ava" && fighter.skin===1) { ctx.shadowColor="#e032ff"; ctx.shadowBlur=9; }
     if (flash>0) {
       // Composite on a separate canvas so transparent pixels never tint the stage.
       flashLayer ??= document.createElement("canvas");
@@ -173,7 +220,6 @@ window.RumbleArt = (() => {
           Math.floor(time*strip.spec.fps)===1) {
         drawItem(ctx,"beef",-13,-63,0,time);
       }
-      if (fighter.skin && !flash) ctx.filter=skinFilter(fighter.id,fighter.skin);
       drawStrip(ctx, fighter, strip, state, time, flash);
       ctx.restore();
       return;
@@ -228,7 +274,6 @@ window.RumbleArt = (() => {
 
   function drawHudIcon(canvas, fighter, kind, facing) {
     const ctx = canvas.getContext("2d");
-    if (fighter.skin) canvas.style.filter=skinFilter(fighter.id,fighter.skin);
     const idle = fighter.sprites?.idle;
     const custom = spriteImage(kind === "stock" ? fighter.stockIcon : fighter.damageIcon);
     const idleImage = spriteImage(idle?.src);
@@ -367,8 +412,43 @@ window.RumbleArt = (() => {
 
   function drawMarker(ctx,side,x,y) {
     const marker=bitmap("sprites/pointers/p"+(side+1)+".png");
-    if (marker) ctx.drawImage(marker,x-8,y-20,16,12);
+    if (marker) ctx.drawImage(marker,x-11,y-24,22,17);
     else poly(ctx,[[x-6,y-18],[x+6,y-18],[x,y-11]],playerColors[side],"#211530",1.2);
+  }
+
+  function drawShield(ctx,f,y,color,still) {
+    const energy=f.shielding ? Math.max(0,f.shield/100) : 1;
+    const perfect=f.shielding && f.shieldAge<=3;
+    const low=energy<.28;
+    const radius=Math.max(f.width*.57,f.height*.55,25)+5+energy*9;
+    const wave=still ? 0 : Math.sin(f.shieldAge*(low ? .58 : .11));
+    const edge=perfect ? "#fff98c" : low ? "#ff6747" : color;
+    ctx.save();
+    ctx.translate(f.x,y);
+    ctx.scale(1+wave*.012,1-wave*.012);
+    const glass=ctx.createRadialGradient(-radius*.16,-radius*.21,radius*.04,0,0,radius);
+    glass.addColorStop(0,"#ffffff18");
+    glass.addColorStop(.44,edge+"13");
+    glass.addColorStop(.76,edge+"42");
+    glass.addColorStop(.93,edge+"9e");
+    glass.addColorStop(1,"#ffffffbc");
+    oval(ctx,0,0,radius,radius,glass,"#09102dc9",3.8);
+    ctx.lineCap="round";
+    const arc=(r,start,end,tint,weight)=>{
+      ctx.strokeStyle=tint;ctx.lineWidth=weight;
+      ctx.beginPath();ctx.arc(0,0,radius*r,start,end);ctx.stroke();
+    };
+    arc(.975,0,tau,"#f7ffffba",1.6);
+    arc(.84,3.68,4.54,"#ffffffec",3.2);
+    arc(.86,.32,1.34,edge,3.6);
+    arc(.89,.61,1.14,"#ffffffce",1.5);
+    oval(ctx,-radius*.43,-radius*.57,radius*.2,radius*.068,"#ffffffd9",null,0,-.6);
+    oval(ctx,-radius*.67,-radius*.27,2.1,2.1,"#fff",null);
+    // The lower arc drains with the shield. A perfect block has a gold rim.
+    arc(1.06,.2,Math.PI-.2,"#070d24db",5);
+    arc(1.06,.2,.2+energy*(Math.PI-.4),edge,3);
+    if (perfect) arc(1.12,0,tau,edge,2);
+    ctx.restore();
   }
 
   function drawGlove(ctx, label, color) {
@@ -708,5 +788,5 @@ window.RumbleArt = (() => {
     ctx.restore();
   }
 
-  return { stages, platformsAt, groundY: locations.groundY, trafficAt: locations.trafficAt, playerColors, skins, skinFilter, drawFighter, drawStage, drawMenuDiagram, drawMenuPortrait, drawGlove, drawMarker, drawItem, drawFlourish, drawCode, drawRifle, drawTracer, drawMagic, drawFangs, drawHudIcon, preload, isReady, oval, line, star };
+  return { stages, platformsAt, groundY: locations.groundY, trafficAt: locations.trafficAt, playerColors, skinInfo, skinCount:id=>wardrobe[id].length+1, drawSkinPreview, drawFighter, drawStage, drawMenuDiagram, drawMenuPortrait, drawGlove, drawShield, drawMarker, drawItem, drawFlourish, drawCode, drawRifle, drawTracer, drawMagic, drawFangs, drawHudIcon, preload, isReady, oval, line, star };
 })();

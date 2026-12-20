@@ -73,7 +73,7 @@ window.RumbleSelect = class FighterSelect {
 
   chooseSkin(slot,step=0) {
     const used=new Set(this.slots.filter(s=>s!==slot && s.pick===slot.pick).map(s=>s.skin));
-    const count=this.art.skins.length;
+    const count=this.art.skinCount(slot.pick);
     slot.skin=(slot.skin+step+count)%count;
     while (used.has(slot.skin)) slot.skin=(slot.skin+(step || 1)+count)%count;
   }
@@ -152,7 +152,7 @@ window.RumbleSelect = class FighterSelect {
       }
       Object.assign(slot, {kind:"na", actor:null, owner:null, pick:null, origin:null, poseAt:null, hover:null});
     }
-    this.sound("slot");
+    if (slot.kind!=="cpu") this.sound("slot");
     this.update();
   }
 
@@ -208,6 +208,8 @@ window.RumbleSelect = class FighterSelect {
       const panel=this.element("div","player-card");
       const skinButton=slot.skinButton=this.element("button","skin-button");
       skinButton.dataset.skin=slot.side;
+      slot.skinPreview=this.canvas(128,128,"skin-preview");
+      skinButton.append(slot.skinPreview);
       panel.append(host,skinButton);
       return panel;
     }));
@@ -219,10 +221,7 @@ window.RumbleSelect = class FighterSelect {
       const { host, tag, puck } = slot;
       slot.skinButton.hidden=!slot.pick;
       if (slot.pick) {
-        const skin=this.art.skins[slot.skin];
-        const name=slot.pick==="ava" && skin.name==="Shade" ? "Monster" : skin.name;
-        slot.skinButton.textContent=name+" ›";
-        slot.skinButton.style.setProperty("--swatch",skin.color);
+        const {name}=this.art.skinInfo(slot.pick,slot.skin);
         slot.skinButton.setAttribute("aria-label",slot.label+" skin "+name+", change skin");
       }
       const type = {na:"N/A", cpu:"CPU", dummy:"Dummy", player:"Player"}[slot.kind];
@@ -248,7 +247,6 @@ window.RumbleSelect = class FighterSelect {
       puck.setAttribute("aria-label", slot.label + " puck" + (slot.pick ? " on " + this.characters.get(slot.pick).name : ""));
     }
     const ready = this.ready();
-    if (ready && this.banner.hidden) this.sound("ready");
     this.banner.hidden = this.advance.disabled = !ready;
     this.paint(performance.now());
   }
@@ -379,8 +377,10 @@ window.RumbleSelect = class FighterSelect {
         slot.status.textContent = fighter?.kit.style ?? "";
         slot.description.textContent = fighter?.description ?? "";
       }
-      portrait.style.filter=this.art.skinFilter(fighter?.id,slot.pick ? slot.skin : 0);
       if (!fighter) continue;
+      if (slot.pick) {
+        this.art.drawSkinPreview(slot.skinPreview,fighter,slot.skin,this.reducedMotion() ? 0 : now/1000);
+      }
       if (!fighter.menu) continue;
       const pose = fighter.menu;
       const duration = pose.frames / pose.fps;

@@ -403,6 +403,7 @@
         lives.setAttribute("aria-label", `${config.stocks} stocks left`);
         lives.append(...stockIcons);
       }
+      if (fighter.skin) score.style.setProperty("--outfit",art.skinInfo(fighter.id,fighter.skin).color);
       score.append(element("span", "score-name", `${titleSlot(side)} · ${fighter.name}`), lives, readout);
       return [{ score, damage, lives, stockIcons }];
     });
@@ -546,9 +547,9 @@
       const place = outcome.ranks[fighter.side];
       const tied = fighters.some(other => other !== fighter && outcome.ranks[other.side] === place);
       const rank = ["", "1st", "2nd", "3rd", "4th"][place];
-      const portrait = canvas(84, 66);
+      const portrait = canvas(100, 140);
       if (place===1) winners.push({character:fighter.character, portrait});
-      else art.drawMenuPortrait(portrait.getContext("2d"),fighter.character,"hover",0,18,0,47,66);
+      else art.drawMenuPortrait(portrait.getContext("2d"),fighter.character,"hover",0);
       item.append(portrait, element("strong", "", fighter.character.name),
         element("span", "", `${titleSlot(fighter.side)} · ${tied ? "Tied " : ""}${rank}`));
       return item;
@@ -557,17 +558,23 @@
     const ctx = target.getContext("2d");
     show("results", true, winner?.character.id);
     const start=performance.now();
-    const w=Math.min(126,target.width/(winners.length+1));
+    const columns=Math.min(winners.length,2);
+    target.width=320*columns;
+    target.height=448*Math.ceil(winners.length/columns);
+    let previousFrame=-1;
     paintResults = now => {
       const state=motionQuery.matches ? "selected" : "victory";
       const time=motionQuery.matches ? 0 : Math.max(0,now-start)/1000;
+      const frame=Math.floor(time*6);
+      if (frame===previousFrame) return;
+      previousFrame=frame;
       ctx.clearRect(0,0,target.width,target.height);
       winners.forEach(({character,portrait},i) => {
-        const x=winner ? 220 : (i+1)*target.width/(winners.length+1);
-        art.drawMenuPortrait(ctx,character,state,time,x-w/2,180-w*1.4,w,w*1.4);
+        const x=winners.length===3 && i===2 ? 160 : (i%columns)*320;
+        art.drawMenuPortrait(ctx,character,state,time,x,Math.floor(i/columns)*448,320,448);
         const card=portrait.getContext("2d");
         card.clearRect(0,0,portrait.width,portrait.height);
-        art.drawMenuPortrait(card,character,state,time,18,0,47,66);
+        art.drawMenuPortrait(card,character,state,time);
       });
     };
     paintResults(start);
@@ -586,7 +593,7 @@
   function quickStart() {
     if ((screen !== "select" && screen !== "stages") || !selection.ready()) return false;
     unlockAudio();
-    sound("select");
+    sound("ready");
     startMatch();
     return true;
   }

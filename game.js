@@ -12,6 +12,8 @@ window.RumbleMatch = (() => {
   const vertical = input => +!!input.down - +!!input.up;
   const directionKey = input => input.up ? "up" : input.down ? "down" : axis(input) ? "side" : "neutral";
   const active = f => f.stocks > 0 && !f.respawn;
+  const airDrag = .985;
+  const fallLimit = 18;
   const live = f => f.move && f.moveFrame >= f.move.start && f.moveFrame <= f.move.end;
   const rifleX = f => f.x+f.facing*16;
   const rifleY = f => f.y-f.height*.5+6;
@@ -96,7 +98,11 @@ window.RumbleMatch = (() => {
       this.countdown = 174;
       this.elapsed = 0;
       this.tickNumber = 0;
+      this.view={x:0,y:0,zoom:1};
+      this.blasts=[];
       this.shake = 0;
+      this.impact = null;
+      this.nextImpact = 0;
       this.effects = [];
       this.showBoxes = false;
       this.dummyDamage = 0;
@@ -153,10 +159,25 @@ window.RumbleMatch = (() => {
       if (sound) this.callbacks.sound(sound);
     }
 
+    fighterKind(f) {
+      return this.config.kinds?.[f.side] ?? (f.side === 0 || this.config.mode === "versus"
+        ? "player" : this.config.mode === "solo" ? "cpu" : "dummy");
+    }
+
     tick() {
+      // Only the camera advances during a big impact. Still accept taps and
+      // directional input without spending any of the players' buffer time.
+      if (this.impact) {
+        for (const f of this.fighters) {
+          if (active(f) && this.fighterKind(f)==="player") this.readInput(f,this.callbacks.input(f.side),true);
+        }
+        if (++this.impact.age >= this.impact.duration) this.impact = null;
+        return;
+      }
       this.tickNumber++;
       if (this.finished) {
         this.advanceParticles();
+        this.updateCamera();
         if (--this.finishDelay === 0) {
           this.dispose();
           this.callbacks.finish(this.outcome, this.fighters);
@@ -183,8 +204,7 @@ window.RumbleMatch = (() => {
           if (f.respawn && --f.respawn === 0 && f.stocks > 0) this.respawn(f);
           continue;
         }
-        const kind = this.config.kinds?.[f.side] ?? (f.side === 0 || this.config.mode === "versus"
-          ? "player" : this.config.mode === "solo" ? "cpu" : "dummy");
+        const kind = this.fighterKind(f);
         const input = kind === "cpu" ? this.cpu(f) : kind === "player" ? this.callbacks.input(f.side) : neutral;
         this.readInput(f, input);
       }
@@ -201,6 +221,8 @@ window.RumbleMatch = (() => {
       this.updateProjectiles();
       this.updateTraffic();
       this.checkEnd();
+      if (this.finished) this.impact = null;
+      this.updateCamera();
     }
 
     updateTraffic() {
@@ -264,7 +286,11 @@ window.RumbleMatch = (() => {
       this.tracers = [];
       this.effects = [];
       this.particles = [];
+      this.blasts=[];
+      this.view={x:0,y:0,zoom:1};
       this.shake = this.countdown = 0;
+      this.impact = null;
+      this.nextImpact = 0;
     }
 
     respawn(f) {
@@ -279,7 +305,7 @@ window.RumbleMatch = (() => {
       this.callbacks.sound("spawn");
     }
 
-    readInput(f, input) {
+    readInput(f, input, frozen=false) {
       const pressed = key => input[key] && !f.input[key];
       f.previous = f.input;
       if (pressed("shield")) {
@@ -293,7 +319,7 @@ window.RumbleMatch = (() => {
         f.queued = { action, hop:pressed("jump") && ["light","heavy","stick"].includes(action),
           dir:stick ? stick.y < 0 ? "up" : stick.y > 0 ? "down" : "side" : directionKey(input),
           dx:stick ? stick.x : axis(input), life:6 };
-      } else if (f.queued && !f.hitStop && --f.queued.life <= 0) f.queued = null;
+      } else if (f.queued && !frozen && !f.hitStop && --f.queued.life <= 0) f.queued = null;
       f.input = input;
     }
 
@@ -520,7 +546,7 @@ window.RumbleMatch = (() => {
       if (running && f.run%12===5 && !f.input.walk && f.character.id!=="bryce") {
         this.callbacks.sound(ice ? "ice" : "step",{stage:this.config.stage.id,x:f.x});
       }
-      if (f.stun) f.vx *= floor ? .86 : .985;
+      if (f.stun) f.vx *= floor ? .86 : airDrag;
       else if (f.dodge) f.vx *= .906;
       else if (f.slide) f.vx *= 1-traction*.32;
       else if (m?.step && !m.guard && live(f)) f.vx *= .952;
@@ -556,30 +582,39 @@ window.RumbleMatch = (() => {
       if (f.ground === null) {
         const oldY = f.y;
         const floating = f.float && f.input.jump && !f.fastFall && !f.stun;
-        f.vy = Math.min(f.vy + k.gravity*(f.fastFall ? 1.6 : 1),floating ? 1.2 : f.fastFall ? 23 : 18);
+        f.vy = Math.min(f.vy + k.gravity*(f.fastFall ? 1.6 : 1),floating ? 1.2 : f.fastFall ? 23 : fallLimit);
         f.y += f.vy;
         if (f.vy >= 0 || this.config.stage.ridge) {
           this.land(f,oldY);
           if (f.ground === null) this.grabLedge(f,oldY,dir);
         }
       }
-      const sideLimit = this.config.stage.walkOff ? 28 : 155;
-      if (f.x < -sideLimit || f.x > width+sideLimit || f.y > height+133 || f.y < -226) this.knockout(f);
+      if (this.outOfBounds(f.x,f.y)) this.knockout(f);
     }
 
-    land(f,oldY) {
+    outOfBounds(x,y) {
+      const sideLimit = this.config.stage.walkOff ? 28 : 155;
+      return x < -sideLimit || x > width+sideLimit || y > height+133 || y < -226;
+    }
+
+    landingSurface(px,oldY,py,drop,platforms,previous) {
       let surface = null, floor = Infinity;
-      this.platforms.forEach(([x,,w],index) => {
-        if (f.drop && index >= this.baseCount) return;
-        const y = this.surfaceY(index,f.x);
+      platforms.forEach(([x,level,w],index) => {
+        if (drop && index >= this.baseCount) return;
         const solid = index===0 && this.config.stage.walkOff;
-        if (solid ? f.y>=y && y<floor :
-          f.x > x-6 && f.x < x+w+6 && oldY <= this.previousPlatforms[index][1] && f.y >= y && y < floor) {
+        const y = index===0 && this.config.stage.ridge ? art.groundY(this.config.stage,px) : level;
+        if (py>=y && y<floor && (solid || (px>x-6 && px<x+w+6 && oldY<=previous[index][1]))) {
           floor = y;
           surface = index;
         }
       });
+      return surface;
+    }
+
+    land(f,oldY) {
+      const surface = this.landingSurface(f.x,oldY,f.y,f.drop,this.platforms,this.previousPlatforms);
       if (surface === null) return;
+      const floor = this.surfaceY(surface,f.x);
       const m = f.move;
       if (f.vy > 8) {
         this.effect("dust",f.x,floor,80,14);
@@ -944,6 +979,28 @@ window.RumbleMatch = (() => {
       this.callbacks.sound("break");
     }
 
+    likelyKnockout(f) {
+      // The real arc can veto a KO (landing or losing upward momentum).
+      // A spike must also clear the bottom on its own, without gravity's help.
+      let {x,y,vx,vy} = f;
+      const spikeEnd = y + clamp(vy,0,fallLimit)*(f.stun-1);
+      const stage = this.config.stage;
+      const start = this.elapsed + f.hitStop;
+      let previous = art.platformsAt(stage,start/60);
+      for (let i=1; i<f.stun; i++) {
+        const platforms = art.platformsAt(stage,(start+i)/60);
+        const oldY = y;
+        vx *= airDrag;
+        vy = Math.min(vy+f.kit.gravity,fallLimit);
+        x += vx;
+        y += vy;
+        if ((vy>=0 || stage.ridge) && this.landingSurface(x,oldY,y,f.drop>i,platforms,previous)!==null) return false;
+        if (this.outOfBounds(x,y)) return y<0 || this.outOfBounds(x,spikeEnd);
+        previous = platforms;
+      }
+      return false;
+    }
+
     hit(a,t,m,sign,{bonus=0,tip=false,last=true,projectile=false,counter=false,attack=a?.attack}={}) {
       const center = t.y-t.height/2;
       if (a && !counter && !m.throw && live(t) && t.move.guard === "counter") {
@@ -1031,6 +1088,12 @@ window.RumbleMatch = (() => {
       const strong = last && (force>14 || tip);
       if (tip) this.cue(a,"SWEET SPOT");
       this.shake = Math.max(this.shake,last ? clamp(force*.38,2,12) : 1);
+      if (strong && !this.config.reduceMotion && this.tickNumber>=this.nextImpact &&
+          t.x>=0 && t.x<=width && center>=0 && center<=height && this.likelyKnockout(t)) {
+        const finalStock = t.stocks===1 && this.config.mode!=="training";
+        this.impact = {x:t.x-sign*9, y:center, age:0, duration:finalStock ? 15 : 11, sign};
+        this.nextImpact = this.tickNumber+60;
+      }
       this.effect(strong ? "crit" : "hit",t.x-sign*9,center,strong ? 202 : 114,strong ? 20 : 14,sign);
       const id=a?.character.id;
       const color=m.item==="paint" || (id==="cami" && !m.special) ? "#ff49ad"
@@ -1046,7 +1109,12 @@ window.RumbleMatch = (() => {
       this.burst(clamp(f.x, 28, width - 28), clamp(f.y, 28, height - 116), sides[f.side], 34, 10);
       this.interrupt(f);
       this.effect("defeat",clamp(f.x,58,width-58),clamp(f.y,65,height-110),248,34);
-      this.shake = 18;
+      const sideExit=f.x<0 || f.x>width;
+      this.blasts.push({age:0,side:f.side,
+        x:sideExit ? (f.x<0 ? 0 : width) : clamp(f.x,65,width-65),
+        y:sideExit ? clamp(f.y,68,height-113) : (f.y<0 ? 0 : height),
+        angle:sideExit ? Math.sign(f.x-width/2)*Math.PI/2 : f.y<0 ? 0 : Math.PI});
+      this.shake = 12;
       f.falls++;
       if (f.lastHit && this.tickNumber - f.lastHit.frame < 300) {
         const scorer=this.fightersBySide.get(f.lastHit.side);
@@ -1200,8 +1268,9 @@ window.RumbleMatch = (() => {
       if (!image) return;
       if (this.effects.length>=42) this.effects.shift();
       y -= size*(effectLift[key] || 0);
-      const behind = !!anchor || backEffects.has(key) || (size>=160 && (key==="boom" || key==="boom2"));
-      this.effects.push({image,theme,move,x,y,dx:x-(anchor?.x||0),dy:y-(anchor?.y||0),size,life,age:0,facing,anchor,behind});
+      const behind = !!anchor || backEffects.has(key) || (key==="crit" && !!this.impact)
+        || (size>=160 && (key==="boom" || key==="boom2"));
+      this.effects.push({image,theme,move,contact:key==="crit" || key==="hit" || key==="guard2",x,y,dx:x-(anchor?.x||0),dy:y-(anchor?.y||0),size,life,age:0,facing,anchor,behind});
     }
 
     burst(x, y, color, count, speed) {
@@ -1214,6 +1283,7 @@ window.RumbleMatch = (() => {
     }
 
     advanceParticles() {
+      this.blasts=this.blasts.filter(b=>++b.age<42);
       this.shake *= .82;
       this.tracers=this.tracers.filter(t=>++t.age<10);
       this.effects = this.effects.filter(e => ++e.age<e.life);
@@ -1236,16 +1306,155 @@ window.RumbleMatch = (() => {
       this.callbacks.hud(display, this.fighters);
     }
 
+    updateCamera() {
+      const view=this.view;
+      if (this.config.reduceMotion) return;
+      const subjects=this.fighters.filter(active);
+      // Retain the exit in the shot until its beam dissipates.
+      for (const b of this.blasts) subjects.push({x:b.x,y:b.y,width:0,height:0,vx:0,vy:0});
+      if (!subjects.length) return;
+      let left=width,right=0,top=height,bottom=0;
+      for (const f of subjects) {
+        const x=clamp(f.x,0,width), y=clamp(f.y,0,height);
+        const leadX=clamp(f.vx*6,-90,90), leadY=clamp(f.vy*5,-80,65);
+        left=Math.min(left,x-f.width/2-94+Math.min(0,leadX));
+        right=Math.max(right,x+f.width/2+94+Math.max(0,leadX));
+        top=Math.min(top,y-f.height-102+Math.min(0,leadY));
+        bottom=Math.max(bottom,y+133+Math.max(0,leadY));
+      }
+      left=Math.max(0,left); right=Math.min(width,right);
+      top=Math.max(0,top); bottom=Math.min(height,bottom);
+      const fit=Math.min(width/(right-left),height/(bottom-top));
+      const goal=Math.min(this.blasts.length ? 1.32 : 1.62,fit*.94);
+      view.zoom=clamp(view.zoom+(goal-view.zoom)*(goal>view.zoom ? .043 : .16),1,fit);
+      const w=width/view.zoom,h=height/view.zoom;
+      const follow=(pos,min,max,span,limit)=>{
+        const target=clamp((min+max-span)/2,0,limit-span);
+        return clamp(pos+(target-pos)*.105,Math.max(0,max-span),Math.min(min,limit-span));
+      };
+      view.x=follow(view.x,left,right,w,width);
+      view.y=follow(view.y,top,bottom,h,height);
+    }
+
+    cameraFrame() {
+      const view = this.view;
+      if (this.config.reduceMotion) return view;
+      let {x,y,zoom} = view;
+      let shake = this.shake;
+      let phase = this.tickNumber, direction = 1;
+      const hit = this.impact;
+      if (hit) {
+        // Ease back to the multiplayer view before anyone can move again.
+        const t = (hit.age+1)/hit.duration;
+        const ramp = Math.min(1,t*3.5,(1-t)*2.3);
+        const strength = ramp*ramp*(3-2*ramp);
+        const peak = Math.min(2.35,view.zoom*1.48+.26);
+        zoom += (peak-zoom)*strength;
+        const centerX=x+width/(2*view.zoom), centerY=y+height/(2*view.zoom);
+        x = centerX+(hit.x-centerX)*strength-width/(2*zoom);
+        y = centerY+(hit.y-centerY)*strength-height/(2*zoom);
+        direction = hit.sign;
+        phase = hit.age+.75;
+        shake = 16*(1-t)**2 + shake*t;
+      }
+      if (shake<.2 && !hit) return view;
+      // Allow room for shake at the edges without revealing blank strips.
+      const dx = Math.sin(phase*2.1)*shake*direction, dy = Math.cos(phase*2.9)*shake*.52;
+      const overscan = Math.max(0,1+2*shake/width-zoom);
+      const w = width/(zoom+overscan), h = height/(zoom+overscan);
+      x = clamp(x+(width/zoom-w)/2-dx/zoom,0,width-w);
+      y = clamp(y+(height/zoom-h)/2-dy/zoom,0,height-h);
+      return {x,y,zoom:zoom+overscan};
+    }
+
+    drawSpeedLines(view) {
+      const hit=this.impact, ctx=this.ctx;
+      const t=(hit.age+1)/hit.duration;
+      const cx=(hit.x-view.x)*view.zoom, cy=(hit.y-view.y)*view.zoom;
+      ctx.save();
+      ctx.translate(hit.x,hit.y);
+      ctx.scale(1/view.zoom,1/view.zoom);
+      // Polar streaks in screen pixels. Keep the contact and nearby faces clear.
+      const mask=ctx.createRadialGradient(0,0,140,0,0,610);
+      mask.addColorStop(0,"#0c093200");
+      mask.addColorStop(.5,"#0c09325e");
+      mask.addColorStop(1,"#080728c4");
+      const fade=Math.min(1,t*5,(1-t)*3);
+      ctx.globalAlpha=fade;
+      ctx.fillStyle=mask;
+      ctx.fillRect(-cx,-cy,width,height);
+      const lines=ctx.createRadialGradient(0,0,146,0,0,560);
+      lines.addColorStop(0,"#fffde600");
+      lines.addColorStop(.43,"#fffde6bd");
+      lines.addColorStop(1,"#ffffff");
+      ctx.fillStyle=lines;
+      // Step the noise every other frame, independent of the frozen match clock.
+      const phase=Math.floor(hit.age/2);
+      const noise=n=>Math.abs(Math.sin(n*63.127)*43758.5453 % 1);
+      for (let i=0;i<168;i++) {
+        const a=(i+noise(i+4)*.9+phase*.16)*Math.PI*2/168;
+        const dx=Math.cos(a), dy=Math.sin(a);
+        const edge=Math.min((dx>0 ? width-cx : cx)/Math.abs(dx),
+          (dy>0 ? height-cy : cy)/Math.abs(dy));
+        if (edge<165) continue;
+        const tip=Math.max(146,edge*(.24+.58*noise(i+phase*197)));
+        const outer=edge+24;
+        const spread=1+Math.pow(noise(i+19),3)*outer*.019;
+        ctx.globalAlpha=fade*(.28+.72*noise(i+43));
+        ctx.beginPath();
+        ctx.moveTo(dx*tip,dy*tip);
+        ctx.lineTo(dx*outer-dy*spread,dy*outer+dx*spread);
+        ctx.lineTo(dx*outer+dy*spread,dy*outer-dx*spread);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    drawBlasts() {
+      const ctx=this.ctx;
+      for (const b of this.blasts) {
+        const t=b.age/42, color=sides[b.side], still=this.config.reduceMotion;
+        const length=still ? 215 : 470+130*Math.sin(t*Math.PI);
+        const r=still ? 35 : 26+40*Math.sin(Math.PI*Math.min(1,t*2))+14*(1-t);
+        ctx.save();
+        ctx.translate(b.x,b.y);
+        ctx.rotate(b.angle);
+        ctx.globalAlpha=effectFade(t)*(still ? .56 : 1);
+        // A shaded silhouette behind the white core keeps it legible over snow.
+        const beam=ctx.createLinearGradient(-r,0,r,0);
+        for(const [stop,c] of [[0,"#11133700"],[.1,"#14122f88"],[.19,color],[.37,"#ffffff"],[.63,"#ffffff"],[.81,color],[.9,"#14122f88"],[1,"#11133700"]]) beam.addColorStop(stop,c);
+        ctx.fillStyle=beam;
+        ctx.beginPath();
+        ctx.moveTo(-r,-12);ctx.lineTo(-r*.74,length*.34);ctx.lineTo(0,length);
+        ctx.lineTo(r*.74,length*.34);ctx.lineTo(r,-12);ctx.closePath();ctx.fill();
+        for (let i=0;i<10;i++) {
+          const x=(i%2?1:-1)*r*(.7+i*.082);
+          const y=length*((i*.37+(still?0:t*1.8))%1)*.77;
+          art.line(ctx,[[x,y],[x*.74,y+length*(.08+i*.012)]],i%3?color:"white",2+i%4);
+        }
+        for (let i=0;i<3;i++) {
+          const p=(t*1.4+i*.32)%1;
+          art.oval(ctx,0,40+p*length*.42,r*(1+p*.85),r*(.24+p*.15),null,i===1?"white":color,5-3*p);
+        }
+        art.star(ctx,0,58,r*1.48,color,still?0:t*3);
+        art.star(ctx,0,58,r*1.02,"#fff",still?0:-t*2);
+        ctx.restore();
+      }
+    }
+
     draw() {
       const ctx = this.ctx;
       const time = this.tickNumber / 60;
-      const shake = this.config.reduceMotion ? 0 : this.shake;
       ctx.fillStyle = "#352346";
       ctx.fillRect(0, 0, width, height);
       ctx.save();
-      ctx.translate(Math.sin(this.tickNumber * 2.1) * shake, Math.cos(this.tickNumber * 2.9) * shake * .52);
+      const view=this.cameraFrame();
+      ctx.scale(view.zoom,view.zoom);
+      ctx.translate(-view.x,-view.y);
       art.drawStage(ctx, this.config.stage, this.elapsed/60, this.platforms);
+      if (this.impact) this.drawSpeedLines(view);
       this.drawEffects(true);
+      this.drawBlasts();
       for (const f of this.fighters) {
         if (f.respawn || f.stocks <= 0) continue;
         this.drawPlayer(f, time);
@@ -1265,7 +1474,10 @@ window.RumbleMatch = (() => {
         ctx.save();
         ctx.translate(p.x,p.y);
         if (p.item==="mae" && !this.config.reduceMotion) ctx.rotate(p.spin);
-        const scale = p.radius/11;
+        ctx.shadowColor="#100928b0";
+        ctx.shadowBlur=3;
+        ctx.shadowOffsetY=1.5;
+        const scale = Math.max(.9,p.radius/11);
         ctx.scale(scale,scale);
         art.drawItem(ctx,p.item,0,0,p.vx,p.item==="mae" ? p.age/60 : time,p.move.fuse-p.age);
         ctx.restore();
@@ -1297,7 +1509,9 @@ window.RumbleMatch = (() => {
       }
       const w=Math.min(290,Math.max(...lines.map(line=>ctx.measureText(line).width))+24);
       const h=lines.length*21+12;
-      const x=clamp(f.x,w/2+6,width-w/2-6),y=clamp(f.y-f.height-50-h,8,height-h-8);
+      const v=this.view;
+      const x=clamp(f.x,v.x+w/2+6,v.x+width/v.zoom-w/2-6);
+      const y=clamp(f.y-f.height-50-h,v.y+8,v.y+height/v.zoom-h-8);
       ctx.globalAlpha=Math.min(1,(f.quoteUntil-this.tickNumber)/18);
       ctx.beginPath();
       ctx.roundRect(x-w/2,y,w,h,10);
@@ -1334,7 +1548,20 @@ window.RumbleMatch = (() => {
         ctx.translate(e.x,e.y);
         ctx.scale(e.facing,1);
         ctx.globalAlpha = (this.config.reduceMotion ? .42 : behind ? .84 : .96)*effectFade(progress);
+        if (e.contact || e.theme) {
+          ctx.shadowColor="#0c092fe0";
+          ctx.shadowBlur=e.contact ? 6 : 4;
+          ctx.shadowOffsetY=1.5;
+        }
         ctx.drawImage(image,index*cell,0,cell,cell,-size/2,-size/2,size,size);
+        ctx.shadowBlur=ctx.shadowOffsetY=0;
+        ctx.shadowColor="transparent";
+        if (e.contact && progress<.5) {
+          const r=size*(.12+progress*.41);
+          art.oval(ctx,0,0,r,r,null,"#190d4588",4);
+          art.oval(ctx,0,0,r,r,null,"#fff6bb",2);
+          art.star(ctx,0,0,size*.18*(1-progress),"white",progress*.8);
+        }
         if (e.theme && (e.move.smash || e.move.special || ["upper","running","uair"].includes(e.move.key))) {
           art.drawFlourish(ctx,e.theme,e.move,size,progress,this.config.reduceMotion);
         }
@@ -1358,6 +1585,7 @@ window.RumbleMatch = (() => {
         }
         for (const p of this.projectiles) art.oval(ctx,p.x,p.y,p.radius,p.radius,"#ff3d5099",null);
       }
+      ctx.setTransform(1,0,0,1,0,0);
       ctx.fillStyle = "#07122adc";
       ctx.fillRect(20,18,348,78);
       ctx.fillStyle = "#89dfff";
@@ -1379,8 +1607,8 @@ window.RumbleMatch = (() => {
       const airborne = f.ground === null;
       const color = sides[f.side];
       if (f.x < 22 || f.x > width - 22 || f.y < 55 || f.y > height + 54) {
-        const x = clamp(f.x, 28, width - 28);
-        const y = clamp(f.y > height ? f.y - 35 : f.y - 25, 31, height - 116);
+        const x = clamp(f.x, this.view.x+28, this.view.x+width/this.view.zoom-28);
+        const y = clamp(f.y > height ? f.y - 35 : f.y - 25, this.view.y+31, this.view.y+height/this.view.zoom-110);
         art.oval(ctx, x, y, 17, 17, "#2a1b3d", color, 3);
         ctx.fillStyle = color;
         ctx.font = "900 14px system-ui";
@@ -1393,7 +1621,7 @@ window.RumbleMatch = (() => {
       const slope = !airborne && this.config.stage.ridge
         ? Math.atan2(this.surfaceY(0,f.x+span/2)-this.surfaceY(0,f.x-span/2),span) : 0;
       if (!airborne) art.oval(ctx,f.x,f.y+1,f.width*.51,5,"#101a308f",null,0,slope);
-      if (f.stun && Math.abs(f.vx) > 10) {
+      if (!f.hitStop && f.stun && Math.abs(f.vx) > 10) {
         for (let i = 4; i > 0; i--) art.oval(ctx, f.x - f.vx * i * .8, centerY - f.vy * i * .6, 10 + i * 2, 5 + i, color + "50", null);
       }
       const state = f.stun || f.caught ? "hurt" : f.dodge ? "dash" : f.shielding ? "shield" : f.charging ? "charge"
@@ -1404,7 +1632,7 @@ window.RumbleMatch = (() => {
         f.animationStart = this.tickNumber;
       }
       const m = f.move;
-      if (f.invulnerable && Math.floor(this.tickNumber/4)%2) ctx.globalAlpha = .57;
+      if (!this.impact && f.invulnerable && Math.floor(this.tickNumber/4)%2) ctx.globalAlpha = .57;
       const away = f.character.item === "mae" && this.projectiles.some(p => p.source===f && p.item==="mae");
       const progress = m ? .18*Math.min(1,f.moveFrame/m.start) + .24*Math.max(0,(f.moveFrame-m.start)/(m.time-m.start)) :
         (this.tickNumber-f.animationStart)/60;
@@ -1428,7 +1656,7 @@ window.RumbleMatch = (() => {
       }
       const flash = Math.max(0,(f.flashUntil ?? 0)-this.tickNumber)/7;
       art.drawFighter(ctx,f.character,0,f.height/2+(f.jumpStart ? 6 : 0),1,f.facing,spriteState,
-        spriteTime,away,flash*(this.config.reduceMotion ? .35 : .87));
+        spriteTime,away,flash*(this.config.reduceMotion ? .35 : this.impact ? .5 : .87));
       ctx.restore();
       ctx.globalAlpha = 1;
       if (f.character.id==="brant" && m && (m.phase || m.boost || m.shot || m.guard || m.smash)) {
@@ -1440,9 +1668,7 @@ window.RumbleMatch = (() => {
       }
       if (m && live(f) && (m.bite || m.claw)) art.drawFangs(ctx,f,this.box(f,m));
       if (f.shielding || (live(f) && m.guard)) {
-        const padding = 4+f.shield*.11;
-        art.oval(ctx,f.x,centerY,f.width/2+padding,f.height/2+padding,color+"48",
-          f.shieldAge<=3 ? "#fff492" : "#edf4ff",2.7);
+        art.drawShield(ctx,f,centerY,color,this.config.reduceMotion);
       }
       if (f.slow) art.oval(ctx,f.x,f.y-3,f.width/2,5,"#8af3d587","#bffff1",1.5);
       if (f.charging && f.character.id!=="ava") {
@@ -1461,6 +1687,11 @@ window.RumbleMatch = (() => {
         ctx.beginPath();
         const angle = m.y < -53 ? -Math.PI/2 : m.y>=-12 ? Math.PI/2 : b.x<f.x ? Math.PI : 0;
         ctx.ellipse(0,0,b.w,b.h,0,angle-1.1,angle+1.1);
+        ctx.save();
+        ctx.strokeStyle="#101432b0";
+        ctx.lineWidth+=3;
+        ctx.stroke();
+        ctx.restore();
         ctx.stroke();
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = m.smash ? 3 : 1.5;

@@ -62,7 +62,7 @@ window.RumbleAudio = (() => {
     zia:["prismArc","bladeArc","saber","sword_clash"]
   };
   const picks={
-    brennan:"pickBren",wes:"pickWes","anna-mae":"pickAnna",bryce:"launch",
+    brennan:"pickBren",wes:"pickWes","anna-mae":"pickAnna",bryce:"pickBryce",
     blake:"pickBlake",hailey:"pickHailey",mom:"pickMom",dad:"steel",
     magnus:"bark",brant:"pickBrant",jake:"pickJake",cami:"pickCami",ava:"pickAva",zia:"prismArc"
   };
