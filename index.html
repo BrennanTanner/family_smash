@@ -17,7 +17,7 @@
   <script defer src="stages.js"></script>
   <script defer src="art.js?v=fixed-stage-2"></script>
   <script defer src="hand.js"></script>
-  <script defer src="fighter-select.js"></script>
+  <script defer src="fighter-select.js?v=solo-cpus"></script>
   <script defer src="game.js?v=fixed-stage-2"></script>
   <script defer src="app.js"></script>
 </head>
@@ -37,7 +37,7 @@
             <canvas id="menu-diagram" width="520" height="312" aria-hidden="true"></canvas>
             <div class="monitor-caption">
               <h2 id="menu-detail-title">Solo Brawl</h2>
-              <p id="menu-detail">A stock battle against the CPU.</p>
+              <p id="menu-detail">Fight up to three CPUs or watch them battle.</p>
             </div>
           </div>
         </div>
@@ -89,7 +89,7 @@
     <section id="controls" class="screen" hidden aria-labelledby="controls-title">
       <div class="screen-heading"><div class="heading-title"><span class="heading-cut" aria-hidden="true"></span><h1 id="controls-title">Controls</h1></div><button class="back-button" id="controls-back">‹ Back</button></div>
       <p class="lead">Build up damage, then launch your opponent offstage. Lose all your stocks and you’re out.</p>
-      <p class="lead">Move to join in input order. Mouse and WASD share a glove. Choose with Click, Jump, or A. Any free glove can move a placed puck. Once everyone is ready, press Start or Enter to play on the current stage, or choose Fight to change stages. In Local Versus, click a player panel to cycle N/A → CPU → Player → N/A.</p>
+      <p class="lead">Move to join in input order. Mouse and WASD share a glove. Choose with Click, Jump, or A. Any free glove can move a placed puck. In Solo Brawl, click N/A to add a CPU, or click P1 to watch a CPU battle. In Local Versus, click a player panel to cycle N/A → CPU → Player → N/A. Press Start or Enter to play on the current stage, or choose Fight to change stages.</p>
       <div class="controls-content">
         <div class="table-wrap"><table><thead><tr><th>Action</th><th>WASD</th><th>Arrows</th><th>TFGH</th><th>Numpad</th><th>Xbox / PS</th></tr></thead><tbody id="bindings"></tbody></table></div>
         <div class="tips panel">

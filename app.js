@@ -6,7 +6,7 @@
   const roster = window.FAMILY_FIGHTERS;
   const modes = { solo: "Solo Brawl", versus: "Local Versus", training: "Training" };
   const menuDetails = {
-    solo: [modes.solo, "A stock battle against the CPU."],
+    solo: [modes.solo, "Fight up to three CPUs or watch them battle."],
     versus: [modes.versus, "Two to four fighters. Mix players and CPUs."],
     training: [modes.training, "Practice against a dummy with unlimited stocks."],
     controls: ["Controls", "See keyboard and controller bindings."]

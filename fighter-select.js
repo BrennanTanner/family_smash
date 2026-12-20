@@ -56,7 +56,8 @@ window.RumbleSelect = class FighterSelect {
       const opponent = mode !== "versus" && side === 1;
       return {
         side, color, label: "P" + (side + 1), skin:0, point:null,
-        kind: opponent ? (mode === "solo" ? "cpu" : "dummy") : "na",
+        kind: opponent ? (mode === "solo" ? "cpu" : "dummy")
+          : mode === "solo" && side === 0 ? "player" : "na",
         pick: opponent ? this.randomPick() : null, actor: null,
         origin: null, owner: null, poseAt: null, hover: null
       };
@@ -129,17 +130,26 @@ window.RumbleSelect = class FighterSelect {
     this.update();
   }
 
+  nextKind(slot) {
+    if (this.mode === "solo") {
+      if (slot.kind !== "cpu") return "cpu";
+      return slot.side === 0 ? "player" : "na";
+    }
+    if (this.mode === "versus") return {na:"cpu", cpu:"player", player:"na"}[slot.kind];
+    return null;
+  }
+
   cycle(slot, actor) {
-    if (this.mode !== "versus") return;
-    if (slot.kind === "na") {
-      slot.kind = "cpu";
-      slot.pick = this.randomPick();
-      slot.skin=0;
-      slot.point=null;
+    const next = this.nextKind(slot);
+    if (!next) return;
+    if (next === "cpu") {
+      // Hand P1 to the CPU without losing a chosen fighter or a lifted puck.
+      slot.pick = slot.pick ?? slot.origin ?? this.randomPick();
+      Object.assign(slot, {kind:"cpu", actor:null, owner:null, origin:null});
       this.chooseSkin(slot);
       this.sound("pick."+slot.pick);
       slot.poseAt = performance.now();
-    } else if (slot.kind === "cpu") {
+    } else if (next === "player") {
       slot.kind = "player";
       if (!this.slots.some(s => s.actor === actor)) {
         this.retired.delete(actor);
@@ -150,7 +160,7 @@ window.RumbleSelect = class FighterSelect {
         this.retired.add(slot.actor);
         this.cancel(slot.actor);
       }
-      Object.assign(slot, {kind:"na", actor:null, owner:null, pick:null, origin:null, poseAt:null, hover:null});
+      Object.assign(slot, {kind:"na", actor:null, owner:null, pick:null, origin:null, poseAt:null, hover:null, skin:0, point:null});
     }
     if (slot.kind!=="cpu") this.sound("slot");
     this.update();
@@ -179,7 +189,7 @@ window.RumbleSelect = class FighterSelect {
     this.panels.replaceChildren(...this.slots.map(slot => {
       const host = this.element("button", "fighter-preview");
       host.dataset.slot = slot.side;
-      host.disabled = this.mode !== "versus";
+      host.disabled = this.mode === "training";
       host.style.setProperty("--side", slot.color);
       const portrait = this.canvas(320, 448, "preview-canvas");
       const tag = this.element("span", "preview-tag");
@@ -227,9 +237,10 @@ window.RumbleSelect = class FighterSelect {
       const type = {na:"N/A", cpu:"CPU", dummy:"Dummy", player:"Player"}[slot.kind];
       host.classList.toggle("is-empty", slot.kind === "na");
       host.classList.toggle("is-held", Boolean(slot.owner));
-      tag.hidden = slot.kind !== "na" && !(this.mode === "versus" && slot.kind === "cpu");
+      tag.hidden = slot.kind !== "na" && slot.kind !== "cpu" && this.mode !== "solo";
       tag.textContent = type;
-      host.setAttribute("aria-label", slot.label + " " + type + (this.mode === "versus" ? ", change slot type" : ""));
+      const action = {cpu:"switch to CPU", player:"switch to player", na:"remove fighter"}[this.nextKind(slot)];
+      host.setAttribute("aria-label", slot.label + " " + type + (action ? ", " + action : ""));
       if (!slot.owner && !slot.pick) {
         puck.remove();
         continue;

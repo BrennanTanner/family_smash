@@ -2,7 +2,11 @@
 
 Open [index.html](index.html) in a desktop browser. The game runs offline without installation. Keep the scripts, stylesheet, images, effects and music together.
 
-Choose Solo Brawl, Local Versus or Training. Move to join and place each active player’s puck on a fighter. Click a player panel in Local Versus to cycle between CPU, player and N/A.
+Choose Solo Brawl, Local Versus or Training. Move to join and place each active player’s puck on a fighter.
+
+In Solo Brawl, click an N/A card to add a randomly selected CPU. Click the card again to remove it. Click P1’s portrait to switch between playing and watching a CPU take over. Move any CPU’s puck to change its fighter. Two to four fighters compete in a free-for-all.
+
+In Local Versus, click a player panel to cycle between CPU, player and N/A.
 
 When the banner appears, press **Start** on a controller or **Enter** on a keyboard to play on the current stage. Choose **Fight** to change the stage or rules first.
 
