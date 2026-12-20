@@ -1,0 +1,332 @@
+"use strict";
+
+window.RumbleSelect = class FighterSelect {
+  constructor({ root, roster, hand, layer, element, canvas, sound, reducedMotion }) {
+    Object.assign(this, { root, roster, hand, layer, element, canvas, sound, reducedMotion });
+    this.art = window.RumbleArt;
+    this.grid = root.querySelector("#fighter-grid");
+    this.panels = root.querySelector("#player-panels");
+    this.advance = root.querySelector("#choose-stage");
+    this.characters = new Map(roster.map(fighter => [fighter.id, fighter]));
+    this.slots = [];
+    this.cells = new Map();
+    this.drag = null;
+    this.blockClick = false;
+    root.addEventListener("click", event => {
+      if (this.blockClick && event.detail) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.blockClick = false;
+        return;
+      }
+      if (event.detail && Number.isFinite(event.clientX)) {
+        this.hand.mode = "mouse";
+        this.hand.moveTo(event.clientX, event.clientY);
+      }
+      this.activate(this.hand, event.target);
+    });
+    root.addEventListener("pointerdown", event => {
+      this.blockClick = false;
+      if (event.button !== 0 || this.carriedBy(this.hand)) return;
+      const puck = event.target.closest("[data-puck]");
+      if (puck) {
+        this.hand.mode = "mouse";
+        this.hand.moveTo(event.clientX, event.clientY);
+        this.drag = { id: event.pointerId, node: puck, x: event.clientX, y: event.clientY, active: false };
+      }
+    });
+    root.addEventListener("pointermove", event => {
+      if (event.pointerType !== "touch" && !this.drag &&
+          (!this.slots.some(s => s.actor) || event.target.closest("[data-fighter-cell]"))) this.join(this.hand);
+    });
+    document.addEventListener("pointermove", event => this.dragMove(event));
+    document.addEventListener("pointerup", event => this.dragEnd(event));
+    document.addEventListener("pointercancel", event => {
+      if (!this.drag || event.pointerId !== this.drag.id) return;
+      if (this.drag.active) this.cancel(this.hand);
+      this.drag = null;
+    });
+  }
+
+  begin(mode) {
+    this.mode = mode;
+    this.retired = new Set();
+    this.slots = this.art.playerColors.map((color, side) => {
+      const opponent = mode !== "versus" && side === 1;
+      return {
+        side, color, label: "P" + (side + 1),
+        kind: opponent ? (mode === "solo" ? "cpu" : "dummy") : "na",
+        pick: opponent ? this.randomPick() : null, actor: null,
+        origin: null, owner: null, poseAt: null, hover: null
+      };
+    });
+  }
+
+  randomPick() {
+    return this.roster[Math.floor(Math.random() * this.roster.length)].id;
+  }
+
+  fighters() {
+    return this.slots.map(slot => this.characters.get(slot.pick) ?? null);
+  }
+
+  settings() {
+    // A manually enabled player can still use an unclaimed keyboard layout.
+    const used = new Set(this.slots.map(slot => slot.actor?.device));
+    const devices = this.slots.map(slot => {
+      if (slot.kind !== "player") return null;
+      if (slot.actor) return slot.actor.device;
+      const free = [slot.side,0,1,2,3].map(i => "key"+i).find(key => !used.has(key));
+      used.add(free);
+      return free;
+    });
+    return {devices, kinds:this.slots.map(slot => slot.kind)};
+  }
+
+  ready() {
+    const active = this.slots.filter(slot => slot.kind !== "na");
+    return active.length >= 2 && active.every(slot => slot.pick && !slot.owner);
+  }
+
+  carriedBy(actor) {
+    return this.slots.find(slot => slot.owner === actor);
+  }
+
+  badge(actor) {
+    const seat = this.slots.find(slot => slot.actor === actor);
+    return !seat || this.carriedBy(actor) ? ["", null] : [seat.label, seat.color];
+  }
+
+  initialTarget(actor) {
+    const seat = this.slots.find(slot => slot.actor === actor);
+    const index = seat ? seat.side * 2 : 0;
+    return this.grid.children[index]?.querySelector("button");
+  }
+
+  join(actor) {
+    if (this.retired.has(actor) || this.slots.some(slot => slot.actor === actor) || this.carriedBy(actor)) return;
+    const slot = this.slots.find(s => s.kind === "player" && !s.actor)
+      ?? this.slots.find(s => s.kind === "na" && (s.side === 0 || this.mode === "versus"));
+    if (!slot) return;
+    slot.kind = "player";
+    slot.actor = actor;
+    if (!slot.pick && !slot.owner) slot.owner = actor;
+    this.update();
+  }
+
+  cycle(slot, actor) {
+    if (this.mode !== "versus") return;
+    if (slot.kind === "na") {
+      slot.kind = "cpu";
+      slot.pick = this.randomPick();
+      slot.poseAt = performance.now();
+    } else if (slot.kind === "cpu") {
+      slot.kind = "player";
+      if (!this.slots.some(s => s.actor === actor)) {
+        this.retired.delete(actor);
+        slot.actor = actor;
+      }
+    } else {
+      if (slot.actor) {
+        this.retired.add(slot.actor);
+        this.cancel(slot.actor);
+      }
+      Object.assign(slot, {kind:"na", actor:null, owner:null, pick:null, origin:null, poseAt:null, hover:null});
+    }
+    this.sound("slot");
+    this.update();
+  }
+
+  render() {
+    this.layer.replaceChildren();
+    this.cells.clear();
+    this.grid.replaceChildren(...this.roster.map(fighter => {
+      const cell = this.element("div", "fighter-cell");
+      cell.dataset.fighterCell = fighter.id;
+      const tile = this.element("button", "fighter-tile");
+      tile.style.setProperty("--accent", fighter.accent);
+      const image = this.element(fighter.tile ? "img" : "span","tile-art");
+      if (fighter.tile) {
+        image.alt = "";
+        image.draggable = false;
+        image.src = fighter.tile;
+      }
+      tile.append(image, this.element("span", "fighter-tile-name", fighter.name));
+      const tokens = this.element("div", "tile-pucks");
+      cell.append(tile, tokens);
+      this.cells.set(fighter.id, { cell, tokens });
+      return cell;
+    }));
+    this.panels.replaceChildren(...this.slots.map(slot => {
+      const host = this.element("button", "fighter-preview");
+      host.dataset.slot = slot.side;
+      host.disabled = this.mode !== "versus";
+      host.style.setProperty("--side", slot.color);
+      const portrait = this.canvas(320, 448, "preview-canvas");
+      const tag = this.element("span", "preview-tag");
+      const caption = this.element("span", "preview-label");
+      const name = this.element("strong");
+      const status = this.element("small");
+      const description = this.element("span", "preview-description");
+      caption.append(name, status, description);
+      const puck = this.element("button", "player-puck", slot.label);
+      puck.dataset.puck = slot.side;
+      puck.style.setProperty("--puck-color", slot.color);
+      const captions = this.element("span", "preview-captions");
+      captions.append(caption);
+      // One card sizes the shared grid row for every possible caption at this width.
+      if (slot.side === 0) {
+        for (const fighter of this.roster) {
+          const sample = this.element("span", "preview-label preview-sample");
+          sample.append(this.element("strong", "", fighter.name),
+            this.element("small", "", fighter.kit.style),
+            this.element("span", "preview-description", fighter.description));
+          captions.append(sample);
+        }
+      }
+      host.append(portrait, tag, captions);
+      Object.assign(slot, { host, portrait, tag, caption, name, status, description, puck, shown:null, shownKind:null });
+      return host;
+    }));
+    this.update();
+  }
+
+  update() {
+    for (const slot of this.slots) {
+      const { host, tag, puck } = slot;
+      const type = {na:"N/A", cpu:"CPU", dummy:"Dummy", player:"Player"}[slot.kind];
+      host.classList.toggle("is-empty", slot.kind === "na");
+      host.classList.toggle("is-held", Boolean(slot.owner));
+      tag.hidden = slot.kind !== "na" && !(this.mode === "versus" && slot.kind === "cpu");
+      tag.textContent = type;
+      host.setAttribute("aria-label", slot.label + " " + type + (this.mode === "versus" ? ", change slot type" : ""));
+      if (!slot.owner && !slot.pick) {
+        puck.remove();
+        continue;
+      }
+      const destination = slot.owner ? this.layer : this.cells.get(slot.pick).tokens;
+      if (puck.parentElement !== destination) destination.append(puck);
+      puck.classList.toggle("is-carried", Boolean(slot.owner));
+      puck.tabIndex = slot.owner ? -1 : 0;
+      if (slot.owner && document.activeElement === puck) puck.blur();
+      puck.setAttribute("aria-label", slot.label + " puck" + (slot.pick ? " on " + this.characters.get(slot.pick).name : ""));
+    }
+    this.advance.disabled = !this.ready();
+    this.paint(performance.now());
+  }
+
+  activate(actor, target) {
+    if (!target || !this.root.contains(target)) return false;
+    const panel = target.closest("[data-slot]");
+    if (panel) {
+      this.cycle(this.slots[Number(panel.dataset.slot)], actor);
+      return true;
+    }
+    const tile = target.closest("[data-fighter-cell]");
+    if (!tile) return false;
+    const token = target.closest("[data-puck]");
+    if (!token) {
+      this.retired.delete(actor);
+      this.join(actor);
+    }
+    const held = this.carriedBy(actor);
+    if (held) this.drop(held, tile.dataset.fighterCell);
+    else if (token) {
+      const slot = this.slots[Number(token.dataset.puck)];
+      if (slot.pick && !slot.owner) {
+        slot.owner = actor;
+        slot.origin = slot.pick;
+        slot.pick = null;
+        this.sound("pickup");
+        this.update();
+      }
+    }
+    return true;
+  }
+
+  drop(slot, pick, restore = false) {
+    slot.pick = pick;
+    if (!restore) slot.poseAt = performance.now();
+    slot.owner = null;
+    slot.origin = null;
+    this.sound(restore ? "back" : "place");
+    this.update();
+  }
+
+  cancel(actor) {
+    const held = this.carriedBy(actor);
+    if (!held?.origin) return false;
+    this.drop(held, held.origin, true);
+    return true;
+  }
+
+  exit() {
+    this.drag = null;
+    this.blockClick = false;
+    for (const slot of this.slots) {
+      if (slot.origin) {
+        slot.pick = slot.origin;
+        slot.owner = slot.origin = null;
+      }
+    }
+    this.layer.replaceChildren();
+  }
+
+  dragMove(event) {
+    if (!this.drag || this.drag.id !== event.pointerId) return;
+    if (!this.drag.active && Math.hypot(event.clientX - this.drag.x, event.clientY - this.drag.y) >= 8) {
+      this.activate(this.hand, this.drag.node);
+      this.drag.active = Boolean(this.carriedBy(this.hand));
+    }
+    if (this.drag.active) this.hand.moveTo(event.clientX, event.clientY);
+  }
+
+  dragEnd(event) {
+    if (!this.drag || this.drag.id !== event.pointerId) return;
+    if (this.drag.active) {
+      this.hand.moveTo(event.clientX, event.clientY);
+      const target = document.elementFromPoint(event.clientX, event.clientY);
+      if (target?.closest("[data-fighter-cell]")) this.activate(this.hand, target);
+      this.blockClick = true;
+    }
+    this.drag = null;
+  }
+
+  paint(now) {
+    for (const slot of this.slots) {
+      const {owner, puck, portrait} = slot;
+      if (owner) {
+        puck.hidden = !owner.mode;
+        puck.style.left = owner.x + "px";
+        puck.style.top = owner.y + "px";
+      } else puck.hidden = false;
+      const hover = owner?.target?.closest("[data-fighter-cell]")?.dataset.fighterCell ?? null;
+      if (slot.hover !== hover) {
+        slot.hover = hover;
+        slot.hoverAt = now;
+      }
+      const fighter = this.characters.get(slot.pick ?? hover);
+      if (slot.shown !== fighter || slot.shownKind !== slot.kind) {
+        if (slot.shown) portrait.getContext("2d").clearRect(0,0,portrait.width,portrait.height);
+        slot.shown = fighter;
+        slot.shownKind = slot.kind;
+        slot.caption.hidden = slot.kind === "na";
+        slot.name.textContent = fighter?.name ?? (slot.kind === "na" ? "" : "Choose");
+        slot.status.textContent = fighter?.kit.style ?? "";
+        slot.description.textContent = fighter?.description ?? "";
+      }
+      if (!fighter) continue;
+      if (!fighter.menu) continue;
+      const pose = fighter.menu;
+      const duration = pose.frames / pose.fps;
+      const elapsed = slot.poseAt == null ? duration : Math.max(0, now - slot.poseAt) / 1000;
+      const posing = !this.reducedMotion() && elapsed < duration;
+      const state = hover ? "hover" : posing ? "pose" : "selected";
+      const time = hover ? (now - slot.hoverAt) / 1000 : posing ? elapsed : elapsed - duration;
+      const playTime=this.reducedMotion() ? 0 : time;
+      const ctx=portrait.getContext("2d");
+      ctx.clearRect(0,0,portrait.width,portrait.height);
+      this.art.drawMenuPortrait(ctx,fighter,state,playTime);
+    }
+  }
+};

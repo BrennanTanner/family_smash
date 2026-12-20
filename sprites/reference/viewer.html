@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="../../"><title>TANNER FAMILY FIGHT 2026 • Combat animation review</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0d182b;color:#eff6ff;margin:0 auto;padding:3vmin;max-width:1050px;font:16px system-ui}
+header,footer,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font:italic 900 32px system-ui;margin:0 auto 0 0}
+main{display:grid;grid-template-columns: minmax(0,1.5fr) minmax(320px,1fr);gap:18px;margin:18px 0}
+canvas{width:100%;display:block;background:#607e96;image-rendering:pixelated}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+button,select{border:1px solid #53688a;background:#192c48;color:inherit;font:600 14px system-ui;padding:9px;cursor:pointer}
+nav button{text-align:left}nav{align-content:start}a{color:#7ef4c7}canvas{background:#607e96 linear-gradient(transparent 84.375%,#7ef4c7 84.375% 84.8%,#435a74 84.8%)}
+button:hover,button[aria-pressed=true]{color:#071423;background:#7ef4c7}
+output{color:#7ef4c7;font-weight:bold}
+input{flex:1;accent-color:#7ef4c7}
+@media(max-width:720px){main{display:flex;flex-direction:column-reverse}canvas{max-height:45vh;width:auto;align-self:center}nav{max-height:26vh;overflow:auto}}
+</style>
+<header><h1>COMBAT</h1><select id="fighter" aria-label="Fighter"></select>
+<label hidden id="away"><input type="checkbox"> Mae away</label>
+<output></output><select id="speed" aria-label="Preview speed"><option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option></select></header>
+<main><nav aria-label="Animation"></nav><canvas width="512" height="512"></canvas></main>
+<footer><button id="toggle">Pause</button><button id="prev">←</button><input id="scrub" type="range" min="0" max="5" value="0" aria-label="Frame"><button id="next">→</button><button id="flip" aria-pressed="false">Mirror</button><button id="hit">Hit flash</button><a id="ref">Reference</a></footer>
+
+<script src="kits.js"></script><script src="roster.js"></script><script src="stages.js"></script><script src="art.js"></script>
+<script>
+const $=q=>document.querySelector(q), ctx=$('canvas').getContext('2d');
+let f,key='idle',frame=0,total=6,play=true,flip=false,clock=0,flash=0;
+ctx.imageSmoothingEnabled=false;
+for(const fighter of FAMILY_FIGHTERS) $('#fighter').add(new Option(fighter.name,fighter.id));
+function select(){
+  f=FAMILY_FIGHTERS.find(x=>x.id===$('#fighter').value);
+  $('#away').hidden=f.id!=='anna-mae';
+  $('#ref').href='sprites/reference/'+f.id+'-reference.png';
+  $('nav').replaceChildren();
+  for(const [name,spec] of Object.entries(f.sprites)){
+    if(name.startsWith('away-')||name==='driftFinish')continue;
+    const b=document.createElement('button');
+    const move=f.kit.moves[({attack:'tilt',special:'neutral'})[name]||name];
+    b.textContent=String(spec.row+1).padStart(2,'0')+'  '+(move?.name||name[0].toUpperCase()+name.slice(1));
+    b.dataset.key=name;
+    b.onclick=()=>choose(name);
+    $('nav').append(b);
+  }
+  choose(key);
+}
+function choose(name){
+  key=name;shown=-1;frame=0;clock=performance.now();
+  total=key==='downSmash'&&f.sprites.driftFinish?12:6;
+  $('#scrub').max=total-1;
+  for(const b of $('nav').children)b.setAttribute('aria-pressed',b.dataset.key===key);
+}
+let shown=-1;
+function draw(t){
+  const away=!$('#away').hidden&&$('#away input').checked;
+  const spec=f.sprites[key], delay=1000/(spec.fps*Number($('#speed').value));
+  if(play&&t-clock>=delay){clock=t;frame=(frame+1)%total}
+  const name=frame>=6?'driftFinish':key;
+  const row=f.sprites[(away?'away-':'')+name].row;
+  ctx.clearRect(0,0,512,512);
+  if(RumbleArt.isReady(f,name))RumbleArt.drawFighter(ctx,f,256,432,4,flip?-1:1,name,(frame%6+.01)/spec.fps,away,Math.max(0,(flash-t)/120)*.87);
+  if(shown!==row*12+frame){
+  shown=row*12+frame;
+  $('output').textContent='Row '+(row+1)+' / Frame '+(frame+1)+' of '+total;
+  $('#scrub').value=frame;
+  }
+  $('#toggle').textContent=play?'Pause':'Play';
+  requestAnimationFrame(draw);
+}
+function shift(n){play=false;frame=(frame+n+total)%total}
+$('#fighter').onchange=select;
+$('#prev').onclick=()=>shift(-1);$('#next').onclick=()=>shift(1);
+$('#scrub').oninput=e=>{frame=+e.target.value;shift(0)};
+$('#flip').onclick=()=>{flip=!flip;$('#flip').setAttribute('aria-pressed',flip)};
+$('#toggle').onclick=()=>{play=!play;clock=performance.now()};
+$('#hit').onclick=()=>flash=performance.now()+120;
+$('#fighter').value='zia';
+select();choose('forwardSmash');requestAnimationFrame(draw);
+</script></html>

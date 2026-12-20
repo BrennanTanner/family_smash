@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070e21">
+  <meta name="description" content="TANNER FAMILY FIGHT 2026 is a local multiplayer platform fighter.">
+  <title>TANNER FAMILY FIGHT 2026</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="effects/bank.js"></script>
+  <script defer src="effects/foley.js"></script>
+  <script defer src="audio.js"></script>
+  <script defer src="music.js"></script>
+  <script defer src="kits.js"></script>
+  <script defer src="sprites/menu/index.js"></script>
+  <script defer src="roster.js"></script>
+  <script defer src="stages.js"></script>
+  <script defer src="art.js"></script>
+  <script defer src="hand.js"></script>
+  <script defer src="fighter-select.js"></script>
+  <script defer src="game.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main id="app">
+    <section id="home" class="screen" aria-labelledby="home-title">
+      <div class="console">
+        <div class="console-heading"><h1 id="home-title">TANNER FAMILY FIGHT 2026</h1><span aria-hidden="true"></span></div>
+        <div class="console-layout">
+          <div class="menu-choices" id="menu-choices" role="group" aria-label="Main menu options">
+            <button class="menu-choice is-current" data-mode="solo"><span>Solo Brawl</span><span class="menu-chevron" aria-hidden="true">›</span></button>
+            <button class="menu-choice" data-mode="versus"><span>Local Versus</span><span class="menu-chevron" aria-hidden="true">›</span></button>
+            <button class="menu-choice" data-mode="training"><span>Training</span><span class="menu-chevron" aria-hidden="true">›</span></button>
+            <button class="menu-choice" data-screen="controls"><span>Controls</span><span class="menu-chevron" aria-hidden="true">›</span></button>
+          </div>
+          <div class="menu-monitor">
+            <canvas id="menu-diagram" width="520" height="312" aria-hidden="true"></canvas>
+            <div class="monitor-caption">
+              <h2 id="menu-detail-title">Solo Brawl</h2>
+              <p id="menu-detail">A stock battle against the CPU.</p>
+            </div>
+          </div>
+        </div>
+        <div class="console-footer">
+          <span><kbd>Arrows</kbd> / <kbd>WASD</kbd> Move hand</span><span><kbd>Enter</kbd> Select</span>
+          <button class="sound-button" id="sound" aria-label="Mute sound" aria-pressed="false"><span aria-hidden="true">♪</span><span id="sound-label">Sound on</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="select" class="screen" hidden aria-labelledby="select-title">
+      <div class="screen-heading">
+        <div class="heading-title"><span class="heading-cut" aria-hidden="true"></span><h1 id="select-title">Fighter Select</h1><span class="pill" id="mode-name"></span></div>
+        <button class="back-button" data-screen="home">‹ Main menu</button>
+      </div>
+      <div class="select-grid">
+        <div class="select-center">
+          <div class="fighter-grid" id="fighter-grid" aria-label="Fighters"></div>
+        </div>
+        <div class="player-panels" id="player-panels" aria-label="Player slots"></div>
+      </div>
+      <button class="button button-primary" id="choose-stage" disabled>Fight <span class="button-arrow" aria-hidden="true">→</span></button>
+    </section>
+
+    <section id="stages" class="screen" hidden aria-labelledby="stage-title">
+      <div class="screen-heading">
+        <div class="heading-title"><span class="heading-cut" aria-hidden="true"></span><h1 id="stage-title">Stage Select</h1><span class="pill" id="stage-mode"></span></div>
+        <button class="back-button" data-screen="select">‹ Fighter select</button>
+      </div>
+      <div class="stage-picker">
+        <div class="stage-feature" aria-live="polite">
+          <canvas id="stage-preview" width="672" height="378" aria-hidden="true"></canvas>
+          <div class="stage-feature-caption"><h2 id="stage-name"></h2><p id="stage-description"></p></div>
+        </div>
+        <div id="stage-grid" class="stage-grid" aria-label="Stages"></div>
+      </div>
+      <div class="action-row rules-row">
+        <div class="rules" id="rules" aria-label="Match rules">
+          <label>Stocks <select id="stocks"><option>1</option><option selected>3</option><option>5</option></select></label>
+          <label>Time <select id="minutes"><option value="0" selected>No limit</option><option value="2">2 min</option><option value="4">4 min</option><option value="7">7 min</option></select></label>
+          <label id="difficulty-label">CPU <select id="difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
+        </div>
+        <p id="training-rule" class="quiet" hidden>Unlimited time and stocks</p>
+        <button id="start-match" class="button button-primary">Start match <span class="button-arrow">→</span></button>
+      </div>
+    </section>
+
+    <section id="controls" class="screen" hidden aria-labelledby="controls-title">
+      <div class="screen-heading"><div class="heading-title"><span class="heading-cut" aria-hidden="true"></span><h1 id="controls-title">Controls</h1></div><button class="back-button" id="controls-back">‹ Back</button></div>
+      <p class="lead">Build up damage, then launch your opponent offstage. Lose all your stocks and you’re out.</p>
+      <p class="lead">Move to join in input order. Mouse and WASD share a glove. Choose with Click, Jump, or A. Any free glove can move a placed puck. In Local Versus, click a player panel to cycle N/A → CPU → Player → N/A.</p>
+      <div class="controls-content">
+        <div class="table-wrap"><table><thead><tr><th>Action</th><th>WASD</th><th>Arrows</th><th>TFGH</th><th>Numpad</th><th>Gamepad</th></tr></thead><tbody id="bindings"></tbody></table></div>
+        <div class="tips panel">
+          <div class="audio-levels" role="group" aria-label="Audio levels">
+            <button data-volume="music" class="text-button">Music 75%</button>
+            <button data-volume="effects" class="text-button">FX 100%</button>
+          </div>
+          <h2>Fight basics</h2>
+          <p><b>Movement.</b> Tap Jump for a short hop or hold to go higher. Jump again in the air. Use Up + Special to recover. Tap Down to fall faster or drop through a platform.</p>
+          <p><b>Light.</b> Tap twice for a combo. Add a direction for a tilt or run for a dash attack. Jump + Light gives a short-hop aerial. Aim behind you for a back air.</p>
+          <p><b>Smash.</b> Aim sideways, up or down and hold Heavy to charge. Flick the right stick to attack instantly.</p>
+          <p><b>Special.</b> Try neutral, side, up and down. Pause for your fighter’s moves.</p>
+          <p><b>Defense.</b> Shield to block. Add a direction to dodge, or Light to grab. Aim to throw. Steer during hit freeze to change launch angle.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="arena" class="screen" hidden aria-label="Match">
+      <div class="match-heading"><span id="arena-label"></span><button id="pause" class="text-button" aria-label="Pause match">Ⅱ Pause</button></div>
+      <div class="arena-frame">
+        <canvas id="match-canvas" width="1200" height="675" aria-label="Platform fighting arena"></canvas>
+        <div id="scoreboard" class="scoreboard"></div>
+        <div id="match-clock" class="match-clock" hidden></div>
+        <div id="match-call" class="match-call" aria-live="polite"></div>
+        <div id="pause-overlay" class="match-overlay" hidden>
+          <div class="pause-layout">
+          <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+            <h2 id="pause-title">Paused</h2>
+            <button class="button button-primary" id="resume">Resume <span>▶</span></button>
+            <button class="button button-secondary" id="restart">Restart match</button>
+            <div class="audio-levels" role="group" aria-label="Audio levels">
+              <button data-volume="music" class="text-button">Music 75%</button>
+              <button data-volume="effects" class="text-button">FX 100%</button>
+            </div>
+            <button class="text-button" id="boxes" hidden>Hitboxes off</button>
+            <button class="text-button" id="dummy-damage" hidden>Dummy 0%</button>
+            <button class="text-button" id="reset-dummy" hidden>Reset positions</button>
+            <button class="text-button" data-screen="select">Fighter select</button>
+          </div>
+          <aside class="move-card" aria-label="Special moves">
+            <div class="move-heading">
+              <button id="prev-fighter" aria-label="Previous fighter">‹</button>
+              <div><h3 id="guide-name"></h3><small id="guide-style"></small></div>
+              <button id="next-fighter" aria-label="Next fighter">›</button>
+            </div>
+            <div id="move-list"></div>
+            <p>Shield + Light grabs. Aim to throw.</p>
+          </aside>
+          </div>
+        </div>
+      </div>
+      <div class="touch-controls" id="touch-controls" hidden></div>
+      <p id="match-help" class="match-help"></p>
+    </section>
+
+    <section id="results" class="screen" hidden aria-labelledby="results-title">
+      <div class="screen-heading"><div class="heading-title"><span class="heading-cut" aria-hidden="true"></span><span class="screen-label">Match Results</span><span class="pill" id="result-kicker"></span></div><button class="back-button" data-screen="home">‹ Main menu</button></div>
+      <div class="results-card">
+        <div class="result-banner">
+          <canvas id="winner-art" width="380" height="210" aria-hidden="true"></canvas>
+          <span id="result-placement"></span>
+          <h1 id="results-title"></h1>
+        </div>
+        <div id="result-stats" class="result-stats"></div>
+        <div id="result-players" class="result-players"></div>
+      </div>
+      <div class="action-row results-actions">
+        <button class="button button-secondary" data-screen="select">Fighter select</button>
+        <button class="button button-primary" id="rematch">Rematch <span class="button-arrow">→</span></button>
+      </div>
+    </section>
+  </main>
+
+  <div id="hand-layer" aria-hidden="true"><canvas class="menu-hand" id="menu-hand" width="128" height="128" hidden></canvas></div>
+  <div id="puck-layer" aria-hidden="true"></div>
+</body>
+</html>
