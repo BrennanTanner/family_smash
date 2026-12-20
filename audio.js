@@ -21,6 +21,8 @@ window.RumbleAudio = (() => {
     dodge:["sweep_quick_1 swipe",.27,.065], grab:["push_fabric",.41],
     throwit:["throw",.34], counter:["sword_clash_2",.48], guard2:["glass_ping_small",.45],
     block:["metal_blunt_tap wood_small_hollow",.42], break:["glass-break",.5],
+    punch:["punch_2 punch_3",.66,.05], boot:["kick",.68,.05],
+    haymaker:["wallop impact_heavy_dull",.84,.06,.86],
     hit:["smack punch_2 punch_3 smack kick",.59,.046],
     impact:["slam wallop smack",.74,.055],
     drift:["drift",.52,.23], rev:["rev boost",.44,.19],
@@ -58,7 +60,7 @@ window.RumbleAudio = (() => {
     brant:["impact_heavy_dull","kick","air_burst","swipe"],
     jake:["pan-hit","sizzle fire_lighting","water_splashing","metal_clang"],
     cami:["plop_quick","splash_quick","plop_quick","paste"],
-    ava:["curse","spell","curse","wallop"],
+    ava:["air_burst","whoosh_2","sweep_quick_1","wallop"],
     zia:["prismArc","bladeArc","saber","sword_clash"]
   };
   const picks={
@@ -136,7 +138,7 @@ window.RumbleAudio = (() => {
       if (move.special) name=id+"."+move.key;
       else if (move.key==="grab") name="swipe";
       else if (id==="bryce") name=move.key==="downSmash" ? "drift" : "rev";
-      else if (id==="ava") name="magic";
+      else if (id==="ava") name=move.kick ? "dodge" : move.smash ? "smash" : "swing";
       else if (move.bite) name="paw";
       else if (id==="brennan") name=move.smash ? "impact" : "thump";
       else if (move.claw || id==="zia" || id==="dad") name="blade";

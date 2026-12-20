@@ -44,10 +44,10 @@ window.RumbleArt = (() => {
   // Union of all idle frames per fighter [left, right, height above anchor].
   // Keep every costume at the same scale, including tails and held items.
   const previewBounds = {
-    brennan:[44,88,78], wes:[48,89,60], "anna-mae":[47,90,69], bryce:[18,114,41],
-    blake:[44,95,69], hailey:[38,97,80], mom:[32,90,56], dad:[45,94,70],
+    brennan:[44,88,78], wes:[48,89,60], "anna-mae":[47,90,69], bryce:[15,118,46],
+    blake:[44,95,69], hailey:[38,97,80], mom:[32,90,56], dad:[45,93,70],
     magnus:[17,91,45], brant:[25,104,80], jake:[48,103,65], cami:[34,93,76],
-    ava:[47,86,48], zia:[47,108,60]
+    ava:[46,83,48], zia:[47,108,60]
   };
   function drawSkinPreview(canvas,fighter,slot,time) {
     const sheet=slot ? costumeSheet(fighter.id,slot) : bitmap(fighter.sprites.idle.src);
@@ -139,6 +139,7 @@ window.RumbleArt = (() => {
       spriteImage(dir+"platforms.png");
       for(const index of Object.keys(stage.motion || {})) spriteImage(dir+"moving-"+(+index+1)+".png");
     }
+    spriteImage("sprites/ava-strikes.png");
     spriteImage("sprites/mae.png");
     for (const fighter of fighters) {
       if (fighter.menu) spriteImage(fighter.menu.src);
@@ -345,9 +346,13 @@ window.RumbleArt = (() => {
     return canvas;
   }
 
+  function drawBackdrop(ctx,stage) {
+    ctx.drawImage(bitmap("sprites/stages/"+stage.id+"/background.png") || getBackdrop(stage),0,0,1200,675);
+  }
+
   function drawStage(ctx, stage, time = 0, platforms = platformsAt(stage,time)) {
     const dir="sprites/stages/"+stage.id+"/";
-    ctx.drawImage(bitmap(dir+"background.png") || getBackdrop(stage), 0, 0, 1200, 675);
+    drawBackdrop(ctx,stage);
     locations.paintAmbient(ctx, stage, time);
     const fixed=bitmap(dir+"platforms.png");
     if (fixed) ctx.drawImage(fixed,0,0,1200,675);
@@ -555,33 +560,77 @@ window.RumbleArt = (() => {
     ctx.restore();
   }
 
-  function drawMagic(ctx,f,box,time) {
-    const m=f.move, windup=!m || f.moveFrame<m.start;
-    const power=m ? f.bonus : f.charge/60;
-    const phase=m ? (f.moveFrame-m.start)/(m.end-m.start+1) : 0;
-    if (phase>1.6) return;
-    const broad=m && m.back < -35;
-    const x=windup ? f.x+f.facing*18 : broad ? box.x : box.x+Math.sign(box.x-f.x)*box.w*.53;
-    const y=windup ? f.y-26 : box.y;
-    const radius=windup ? 11+power*10 : Math.max(14,box.w*(broad ? 1 : .6));
+  // Use local coordinates so the fist, boot and trail follow the attack facing.
+  function drawBrawler(ctx,f,box,time) {
+    const image=bitmap("sprites/ava-strikes.png");
+    if (!image) return;
+    const m=f.move, key=m?.key ?? f.charging;
+    const frame=m ? f.moveFrame-m.start : -1;
+    const duration=m ? m.end-m.start+1 : 1;
+    if (frame>=duration+4 || (frame<0 && !f.charging && frame<-4)) return;
+    const monster=f.character.skin===1;
+    const kick=m?.kick || key==="downSmash";
+    const rising=["upper","upSmash","uair","recover"].includes(key);
+    const heavy=m?.special || m?.smash;
+    const progress=Math.min(1,Math.max(0,frame/duration));
+    const fade=Math.min(1,(duration+4-frame)/5);
+    const charge=f.charging ? f.charge/60 : f.bonus;
+    const size=frame<0 ? 19+charge*16 : (heavy ? (kick ? 40 : 48) : key==="jab" ? 27 : 36)+charge*12;
     ctx.save();
-    ctx.translate(x,y);
-    ctx.globalAlpha=Math.min(1,(1.6-phase)*1.65);
-    if (broad && !windup && m.key==="down") ctx.scale(1,.33);
-    const glow=ctx.createRadialGradient(0,0,0,0,0,radius*1.6);
-    glow.addColorStop(0,"#fff7ff");
-    glow.addColorStop(.31,"#ff45fcbb");
-    glow.addColorStop(.64,"#7a19ff99");
-    glow.addColorStop(1,"#501cff00");
-    oval(ctx,0,0,radius*1.6,radius*1.6,glow,null);
-    ctx.rotate(time*3);
-    oval(ctx,0,0,radius,radius,null,"#4d008d",4);
-    oval(ctx,0,0,radius,radius,null,"#ff8ff3",2);
-    for (let i=0;i<6;i++) {
-      ctx.rotate(tau/6);
-      poly(ctx,[[radius*.66,0],[radius,-3],[radius*1.3,0],[radius,3]],"#fff39d","#9e167f",1);
+    ctx.translate(f.x,f.y);
+    ctx.scale(f.facing,1);
+    ctx.imageSmoothingEnabled=false;
+    function strike(x,y,angle,side=1) {
+      ctx.save();
+      ctx.scale(side,1);
+      ctx.translate(x,y);
+      ctx.rotate(angle);
+      ctx.globalAlpha=fade;
+      const d=size*(.85+.15*fade);
+      if (frame>=0) {
+        const trail=ctx.createLinearGradient(-d*1.5,0,0,0);
+        trail.addColorStop(0,"#8200ff00");
+        trail.addColorStop(.55,kick ? "#ea62ffb0" : "#9228ffe5");
+        trail.addColorStop(1,"#fccaff");
+        for (let i=-1;i<=1;i++) {
+          const h=i*d*.24;
+          poly(ctx,[[-d*(i ? 1 : 1.6),h*1.05],[0,h-d*.14],[0,h+d*.14]],trail,null);
+        }
+        line(ctx,[[-d,-d*.33],[-d*.3,-d*.23]],"#ffdbff",1.5);
+      }
+      if (key==="dair" && frame>=0) ctx.rotate(-1.48);
+      ctx.shadowColor=monster ? "#ef74ff" : "#a020ff";
+      ctx.shadowBlur=heavy || charge ? 13 : 6;
+      ctx.drawImage(image,kick ? 32 : monster ? 64 : 0,0,32,32,-d*.5,-d*.5,d,d);
+      if (!kick && (heavy || charge)) {
+        // A broken arc follows the knuckles without covering the fingers.
+        const flicker=Math.sin(time*30)*.05;
+        ctx.scale(d,d);
+        const arc=[[-.25,-.32],[-.08,-.45+flicker],[-.11,-.35],[.25,-.47-flicker],[.18,-.38],[.45,-.29]];
+        line(ctx,arc,"#a934ff",.066);
+        line(ctx,arc,"#ffe2ff",.024);
+        ctx.scale(1/d,1/d);
+      }
+      if ((frame<0 && charge) || (heavy && frame<3))
+        star(ctx,d*.34,-d*.22,4+charge*6,"#fff1ff",time*6);
+      ctx.restore();
     }
-    star(ctx,0,0,radius*.85,"#ffffff",-time*6);
+    if (frame<0) {
+      strike(19,kick ? -11 : -24,rising ? -1 : -.28);
+    } else {
+      const reach=box.w+(box.x-f.x)*f.facing;
+      const y=box.y-f.y;
+      const tip=Math.max(19,reach-size*.4);
+      if (rising) strike(22-9*progress,y-box.h*.44-9*progress,-1.04-.65*progress);
+      else if (key==="dair") strike(5,y+12,1.48);
+      else if (key==="down") {
+        for (const side of [-1,1]) strike(24+(tip-24)*Math.min(1,progress*3),-16,.5,side);
+      } else if (key==="nair" || key==="downSmash") {
+        for (const side of [-1,1]) strike(tip,Math.min(-10,y+side*Math.sin(progress*tau)*5),.08,side);
+      } else if (key==="bair") strike(-m.back-size*.4,y,-.18,-1);
+      else if (key==="follow") strike(tip,y+8-18*progress,.1-.84*progress);
+      else strike(tip,key==="sweep" ? -10 : y,key==="fair" ? -.38 : key==="sweep" ? .12 : -.07);
+    }
     ctx.restore();
   }
 
@@ -662,10 +711,8 @@ window.RumbleArt = (() => {
         } else if (motif==="steel") {
           poly(ctx,[[0,-21],[4,3],[0,12],[-4,3]],"white","#81eaff",1.5);
           line(ctx,[[-7,7],[7,7]],color,3);
-        } else if (motif==="rune") {
-          ctx.rotate(t*3);
-          oval(ctx,0,0,11,11,"#451279",color,2);
-          star(ctx,0,0,9,"#fff4ff",t*4);
+        } else if (motif==="fist") {
+          poly(ctx,[[-10,3],[2,-14],[1,-3],[10,-4],[-3,13],[-1,2]],"#fff8a7",color,2);
         } else drawItem(ctx,motif,0,0,0,t*.45+i*.14);
       }
       ctx.restore();
@@ -788,5 +835,5 @@ window.RumbleArt = (() => {
     ctx.restore();
   }
 
-  return { stages, platformsAt, groundY: locations.groundY, trafficAt: locations.trafficAt, playerColors, skinInfo, skinCount:id=>wardrobe[id].length+1, drawSkinPreview, drawFighter, drawStage, drawMenuDiagram, drawMenuPortrait, drawGlove, drawShield, drawMarker, drawItem, drawFlourish, drawCode, drawRifle, drawTracer, drawMagic, drawFangs, drawHudIcon, preload, isReady, oval, line, star };
+  return { stages, platformsAt, groundY: locations.groundY, trafficAt: locations.trafficAt, playerColors, skinInfo, skinCount:id=>wardrobe[id].length+1, drawSkinPreview, drawFighter, drawBackdrop, drawStage, drawMenuDiagram, drawMenuPortrait, drawGlove, drawShield, drawMarker, drawItem, drawFlourish, drawCode, drawRifle, drawTracer, drawBrawler, drawFangs, drawHudIcon, preload, isReady, oval, line, star };
 })();

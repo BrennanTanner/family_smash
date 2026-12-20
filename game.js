@@ -98,7 +98,6 @@ window.RumbleMatch = (() => {
       this.countdown = 174;
       this.elapsed = 0;
       this.tickNumber = 0;
-      this.view={x:0,y:0,zoom:1};
       this.blasts=[];
       this.shake = 0;
       this.impact = null;
@@ -165,19 +164,19 @@ window.RumbleMatch = (() => {
     }
 
     tick() {
-      // Only the camera advances during a big impact. Still accept taps and
+      // Freeze the action during a big impact. Still accept taps and
       // directional input without spending any of the players' buffer time.
       if (this.impact) {
         for (const f of this.fighters) {
           if (active(f) && this.fighterKind(f)==="player") this.readInput(f,this.callbacks.input(f.side),true);
         }
+        this.shake *= .82;
         if (++this.impact.age >= this.impact.duration) this.impact = null;
         return;
       }
       this.tickNumber++;
       if (this.finished) {
         this.advanceParticles();
-        this.updateCamera();
         if (--this.finishDelay === 0) {
           this.dispose();
           this.callbacks.finish(this.outcome, this.fighters);
@@ -222,7 +221,6 @@ window.RumbleMatch = (() => {
       this.updateTraffic();
       this.checkEnd();
       if (this.finished) this.impact = null;
-      this.updateCamera();
     }
 
     updateTraffic() {
@@ -287,8 +285,8 @@ window.RumbleMatch = (() => {
       this.effects = [];
       this.particles = [];
       this.blasts=[];
-      this.view={x:0,y:0,zoom:1};
-      this.shake = this.countdown = 0;
+      this.shake = 0;
+      this.countdown = 0;
       this.impact = null;
       this.nextImpact = 0;
     }
@@ -534,6 +532,93 @@ window.RumbleMatch = (() => {
       if (m.special && m.step && !m.guard && f.ground === null) f.airRush = false;
     }
 
+
+    // Most recoveries accept late steering. The starting direction is retained
+    // for the brief committed portions, even after the stick returns to neutral.
+    recoverMotion(f,dir) {
+      const m=f.move, n=f.moveFrame, a=f.attack;
+      if (!n) {
+        a.heading=dir;
+        if (!this.config.stage.walkOff) {
+          for (let i=0;i<this.baseCount;i++) {
+            const [x,y,w]=this.platforms[i];
+            if (f.x>=x && f.x<=x+w) continue;
+            const edge=f.x<x ? x : x+w;
+            const dist=Math.hypot(f.x-edge,f.y-y);
+            if (dist<360 && (!a.edge || dist<a.edge.dist)) a.edge={x:edge,y,dist};
+          }
+        }
+        if (!dir && a.edge) a.heading=Math.sign(a.edge.x-f.x);
+        if (a.heading) f.facing=a.heading;
+        if (m.route!=="uppercut") this.effect(m.fx,f.x,f.y-3,76,12);
+      }
+      const steer=dir || a.heading;
+      const burst=(speed,kick=0)=>{
+        f.vy=-speed;
+        if (kick) f.vx=steer*kick;
+        this.effect(m.fx,f.x,f.y,92,13);
+      };
+      if (dir) a.heading=dir;
+      f.vx+=(dir*m.steer-f.vx)*.12;
+      switch (m.route) {
+        case "reboot":
+          if (n===12) burst(15,8);
+          break;
+        case "rail":
+          if (n<14) { f.vx=steer*10; f.vy=dir ? -13 : -15; }
+          break;
+        case "parasol":
+          if (f.vy>0 && !f.input.down) f.vy=Math.min(f.vy,1);
+          if (n>12) f.vx+=(dir*8-f.vx)*.25;
+          break;
+        case "ramp":
+          if (n<15) f.vx=steer*(7+n*.48);
+          break;
+        case "guide":
+          if (a.edge && n<25 && (!dir || dir===Math.sign(a.edge.x-f.x))) {
+            f.vx=clamp((a.edge.x-f.x)*.12,-10,10);
+            if (f.y<a.edge.y-15) a.edge=null;
+          }
+          break;
+        case "bell":
+          if (n===9 || n===18) burst(12.6,7.4);
+          break;
+        case "tether":
+          if (a.edge && n<19 && (!dir || dir===Math.sign(a.edge.x-f.x))) {
+            f.vx=clamp((a.edge.x-f.x)*.165,-13,13);
+            if (f.y>a.edge.y) f.vy=-16;
+          }
+          break;
+        case "vault":
+          if (n<7) f.vx=steer*3;
+          else if (n===7) f.vx=steer*12;
+          break;
+        case "bound":
+          if (n===12) burst(12,14);
+          if (n>12 && n<22) f.vx=steer*12;
+          break;
+        case "upload":
+          if (n<5) { f.vx=steer*21; f.vy=-34; }
+          if (n===5) burst(13,6);
+          break;
+        case "pressure":
+          if (n<18 && f.input.special) f.vy=Math.min(f.vy,-11);
+          break;
+        case "spring":
+          if (n===15) burst(14,10);
+          break;
+        case "uppercut":
+          if (n<8) f.vx=steer*9;
+          if (n===8) f.vx*=.36;
+          break;
+        case "encore":
+          if (n<9) f.vx=steer*11;
+          if (n===10) burst(15,11);
+          if (n>10 && n<19) f.vx=steer*10;
+          break;
+      }
+    }
+
     physics(f,dir) {
       const floor = f.ground !== null;
       const k = f.kit;
@@ -565,6 +650,7 @@ window.RumbleMatch = (() => {
         if (walk) f.run = 0;
       } else f.vx *= floor ? 1-traction : Math.abs(f.vx)>k.airSpeed ? .93 : .981;
 
+      if (m?.boost) this.recoverMotion(f,dir);
       if (m && !f.fired && f.moveFrame === m.start) {
         if (m.step && !m.guard) f.vx = f.facing*m.step*(f.slow ? .7 : 1);
         if (m.hop) {
@@ -674,11 +760,11 @@ window.RumbleMatch = (() => {
       if (this.config.stage.walkOff || f.ledgeUsed || f.stun || f.drop || f.move?.dive) return;
       for (let i=0; i<this.baseCount; i++) {
         const [left, y, w] = this.platforms[i];
-        if (f.y < y + 2 || oldY > y + 32) continue;
+        if (f.y < y + 2 || oldY > y + (f.move?.boost ? 48 : 32)) continue;
         const inside = f.x < left ? 1 : f.x > left + w ? -1 : 0;
         if (!inside || direction === -inside) continue;
         const edge = inside > 0 ? left : left + w;
-        if (Math.abs(f.x - edge) > 23) continue;
+        if (Math.abs(f.x - edge) > (f.move?.boost ? 36 : 23)) continue;
         f.ledge = { base:i, x: edge, y, inside, frames: 67 };
         this.restoreAir(f);
         f.ledgeUsed = true;
@@ -736,8 +822,8 @@ window.RumbleMatch = (() => {
           this.callbacks.sound(m.fx,{id:f.character.id,move:m,x:f.x});
           if (m.aimFrames) contacts.push({f,m,attack:f.attack,shot:true});
           else if (m.shot) this.fire(f,m);
-          else {
-              this.effect(m.fx,box.x,box.y,swingSize(m,box),m.smash || m.special ? 21 : 14,f.facing,
+          else if (f.character.id!=="ava" || m.key==="grab") {
+            this.effect(m.fx,box.x,box.y,swingSize(m,box),m.smash || m.special ? 21 : 14,f.facing,
               (m.step || m.boost || m.guard) ? f : null, f.character.kit.theme, m);
           }
           if (m.recoil) f.damage += m.recoil;
@@ -1045,6 +1131,7 @@ window.RumbleMatch = (() => {
       // Traffic can finish a launch but doesn't create a fighter combo or steal KO credit.
       if (a) {
         const chain = a.comboTime && a.comboTarget === t.side && (t.stun || t.hitStop);
+        a.lastContact = t.lastContact = this.tickNumber;
         a.dealt += damage;
         a.lastDamage = damage;
         a.combo = chain ? a.combo+1 : 1;
@@ -1091,15 +1178,17 @@ window.RumbleMatch = (() => {
       if (strong && !this.config.reduceMotion && this.tickNumber>=this.nextImpact &&
           t.x>=0 && t.x<=width && center>=0 && center<=height && this.likelyKnockout(t)) {
         const finalStock = t.stocks===1 && this.config.mode!=="training";
-        this.impact = {x:t.x-sign*9, y:center, age:0, duration:finalStock ? 15 : 11, sign};
+        this.impact = {x:t.x-sign*9, y:center, age:0, duration:finalStock ? 15 : 11};
         this.nextImpact = this.tickNumber+60;
       }
       this.effect(strong ? "crit" : "hit",t.x-sign*9,center,strong ? 202 : 114,strong ? 20 : 14,sign);
       const id=a?.character.id;
       const color=m.item==="paint" || (id==="cami" && !m.special) ? "#ff49ad"
-        : id==="mom" ? "#ff79ae" : id==="zia" ? "#69fcff" : strong ? "#ff941a" : "#fff24b";
+        : id==="ava" ? "#d687ff" : id==="mom" ? "#ff79ae" : id==="zia" ? "#69fcff" : strong ? "#ff941a" : "#fff24b";
       this.burst(t.x-sign*10,center,color,strong ? 13 : 6,3+force*.19);
-      const hitSound=!a ? "crash" : id==="zia" && strong ? "clang"
+      const hitSound=!a ? "crash"
+        : id==="ava" && !m.throw ? (strong ? "haymaker" : m.kick ? "boot" : "punch")
+        : id==="zia" && strong ? "clang"
         : strong && (id==="dad" || id==="bryce") ? "thump" : strong ? "impact" : "hit";
       this.callbacks.sound(hitSound,{x:t.x});
     }
@@ -1243,6 +1332,17 @@ window.RumbleMatch = (() => {
         return {light:true,up:dy< -20,down:r<.37,...(distance>44 && safe(f.kit.moves.running) ? seek : {})};
       }
       if (dy< -46 && distance<160 && (f.ground!==null || f.vy>1)) {
+        // Break synchronized jumps when both CPUs keep passing each other.
+        if (this.tickNumber-(f.lastContact || 0)>300) {
+          if (f.ground!==null && distance<50 && dy>-160 && p.vy>0) {
+            wait();
+            return {up:true,heavy:true};
+          }
+          if (Math.random()<.42) {
+            wait();
+            return seek;
+          }
+        }
         f.cpuWait = 14;
         return {...seek,jump:true};
       }
@@ -1283,8 +1383,8 @@ window.RumbleMatch = (() => {
     }
 
     advanceParticles() {
-      this.blasts=this.blasts.filter(b=>++b.age<42);
       this.shake *= .82;
+      this.blasts=this.blasts.filter(b=>++b.age<42);
       this.tracers=this.tracers.filter(t=>++t.age<10);
       this.effects = this.effects.filter(e => ++e.age<e.life);
       this.particles = this.particles.filter(p => p.life > 0);
@@ -1306,80 +1406,37 @@ window.RumbleMatch = (() => {
       this.callbacks.hud(display, this.fighters);
     }
 
-    updateCamera() {
-      const view=this.view;
+    // The stage is locked to 1:1 except during the frozen frames of a KO hit.
+    // Anchor the pulse at the original contact, never at a moving fighter.
+    applyImpact(ctx) {
       if (this.config.reduceMotion) return;
-      const subjects=this.fighters.filter(active);
-      // Retain the exit in the shot until its beam dissipates.
-      for (const b of this.blasts) subjects.push({x:b.x,y:b.y,width:0,height:0,vx:0,vy:0});
-      if (!subjects.length) return;
-      let left=width,right=0,top=height,bottom=0;
-      for (const f of subjects) {
-        const x=clamp(f.x,0,width), y=clamp(f.y,0,height);
-        const leadX=clamp(f.vx*6,-90,90), leadY=clamp(f.vy*5,-80,65);
-        left=Math.min(left,x-f.width/2-94+Math.min(0,leadX));
-        right=Math.max(right,x+f.width/2+94+Math.max(0,leadX));
-        top=Math.min(top,y-f.height-102+Math.min(0,leadY));
-        bottom=Math.max(bottom,y+133+Math.max(0,leadY));
-      }
-      left=Math.max(0,left); right=Math.min(width,right);
-      top=Math.max(0,top); bottom=Math.min(height,bottom);
-      const fit=Math.min(width/(right-left),height/(bottom-top));
-      const goal=Math.min(this.blasts.length ? 1.32 : 1.62,fit*.94);
-      view.zoom=clamp(view.zoom+(goal-view.zoom)*(goal>view.zoom ? .043 : .16),1,fit);
-      const w=width/view.zoom,h=height/view.zoom;
-      const follow=(pos,min,max,span,limit)=>{
-        const target=clamp((min+max-span)/2,0,limit-span);
-        return clamp(pos+(target-pos)*.105,Math.max(0,max-span),Math.min(min,limit-span));
-      };
-      view.x=follow(view.x,left,right,w,width);
-      view.y=follow(view.y,top,bottom,h,height);
-    }
-
-    cameraFrame() {
-      const view = this.view;
-      if (this.config.reduceMotion) return view;
-      let {x,y,zoom} = view;
-      let shake = this.shake;
-      let phase = this.tickNumber, direction = 1;
-      const hit = this.impact;
+      const hit=this.impact;
       if (hit) {
-        // Ease back to the multiplayer view before anyone can move again.
-        const t = (hit.age+1)/hit.duration;
-        const ramp = Math.min(1,t*3.5,(1-t)*2.3);
-        const strength = ramp*ramp*(3-2*ramp);
-        const peak = Math.min(2.35,view.zoom*1.48+.26);
-        zoom += (peak-zoom)*strength;
-        const centerX=x+width/(2*view.zoom), centerY=y+height/(2*view.zoom);
-        x = centerX+(hit.x-centerX)*strength-width/(2*zoom);
-        y = centerY+(hit.y-centerY)*strength-height/(2*zoom);
-        direction = hit.sign;
-        phase = hit.age+.75;
-        shake = 16*(1-t)**2 + shake*t;
+        const t=hit.age/(hit.duration-1);
+        const zoom=1+.14*Math.sin(Math.PI*t)**2;
+        const x=clamp(hit.x,0,width), y=clamp(hit.y,0,height);
+        ctx.translate(x*(1-zoom),y*(1-zoom));
+        ctx.scale(zoom,zoom);
       }
-      if (shake<.2 && !hit) return view;
-      // Allow room for shake at the edges without revealing blank strips.
-      const dx = Math.sin(phase*2.1)*shake*direction, dy = Math.cos(phase*2.9)*shake*.52;
-      const overscan = Math.max(0,1+2*shake/width-zoom);
-      const w = width/(zoom+overscan), h = height/(zoom+overscan);
-      x = clamp(x+(width/zoom-w)/2-dx/zoom,0,width-w);
-      y = clamp(y+(height/zoom-h)/2-dy/zoom,0,height-h);
-      return {x,y,zoom:zoom+overscan};
+      if (this.shake<.5) return;
+      const phase=this.tickNumber+(hit?.age ?? 0);
+      const strength=this.shake;
+      ctx.translate(Math.round(Math.sin(phase*2.1)*strength),
+        Math.round(Math.cos(phase*2.9)*strength*.52));
     }
 
-    drawSpeedLines(view) {
+    drawSpeedLines() {
       const hit=this.impact, ctx=this.ctx;
       const t=(hit.age+1)/hit.duration;
-      const cx=(hit.x-view.x)*view.zoom, cy=(hit.y-view.y)*view.zoom;
+      const cx=hit.x, cy=hit.y;
       ctx.save();
       ctx.translate(hit.x,hit.y);
-      ctx.scale(1/view.zoom,1/view.zoom);
       // Polar streaks in screen pixels. Keep the contact and nearby faces clear.
       const mask=ctx.createRadialGradient(0,0,140,0,0,610);
       mask.addColorStop(0,"#0c093200");
       mask.addColorStop(.5,"#0c09325e");
       mask.addColorStop(1,"#080728c4");
-      const fade=Math.min(1,t*5,(1-t)*3);
+      const fade=.58*Math.min(1,t*5,(1-t)*3);
       ctx.globalAlpha=fade;
       ctx.fillStyle=mask;
       ctx.fillRect(-cx,-cy,width,height);
@@ -1388,16 +1445,15 @@ window.RumbleMatch = (() => {
       lines.addColorStop(.43,"#fffde6bd");
       lines.addColorStop(1,"#ffffff");
       ctx.fillStyle=lines;
-      // Step the noise every other frame, independent of the frozen match clock.
-      const phase=Math.floor(hit.age/2);
+      // Keep the rays stationary during hit stop and fade the overlay only.
       const noise=n=>Math.abs(Math.sin(n*63.127)*43758.5453 % 1);
       for (let i=0;i<168;i++) {
-        const a=(i+noise(i+4)*.9+phase*.16)*Math.PI*2/168;
+        const a=(i+noise(i+4)*.9)*Math.PI*2/168;
         const dx=Math.cos(a), dy=Math.sin(a);
         const edge=Math.min((dx>0 ? width-cx : cx)/Math.abs(dx),
           (dy>0 ? height-cy : cy)/Math.abs(dy));
         if (edge<165) continue;
-        const tip=Math.max(146,edge*(.24+.58*noise(i+phase*197)));
+        const tip=Math.max(146,edge*(.24+.58*noise(i)));
         const outer=edge+24;
         const spread=1+Math.pow(noise(i+19),3)*outer*.019;
         ctx.globalAlpha=fade*(.28+.72*noise(i+43));
@@ -1448,11 +1504,11 @@ window.RumbleMatch = (() => {
       ctx.fillStyle = "#352346";
       ctx.fillRect(0, 0, width, height);
       ctx.save();
-      const view=this.cameraFrame();
-      ctx.scale(view.zoom,view.zoom);
-      ctx.translate(-view.x,-view.y);
+      // Fill any slivers exposed by shake without changing the scale of the stage.
+      if (!this.config.reduceMotion && this.shake>=.5) art.drawBackdrop(ctx,this.config.stage);
+      this.applyImpact(ctx);
       art.drawStage(ctx, this.config.stage, this.elapsed/60, this.platforms);
-      if (this.impact) this.drawSpeedLines(view);
+      if (this.impact) this.drawSpeedLines();
       this.drawEffects(true);
       this.drawBlasts();
       for (const f of this.fighters) {
@@ -1509,9 +1565,8 @@ window.RumbleMatch = (() => {
       }
       const w=Math.min(290,Math.max(...lines.map(line=>ctx.measureText(line).width))+24);
       const h=lines.length*21+12;
-      const v=this.view;
-      const x=clamp(f.x,v.x+w/2+6,v.x+width/v.zoom-w/2-6);
-      const y=clamp(f.y-f.height-50-h,v.y+8,v.y+height/v.zoom-h-8);
+      const x=clamp(f.x,w/2+6,width-w/2-6);
+      const y=clamp(f.y-f.height-50-h,8,height-h-8);
       ctx.globalAlpha=Math.min(1,(f.quoteUntil-this.tickNumber)/18);
       ctx.beginPath();
       ctx.roundRect(x-w/2,y,w,h,10);
@@ -1607,8 +1662,8 @@ window.RumbleMatch = (() => {
       const airborne = f.ground === null;
       const color = sides[f.side];
       if (f.x < 22 || f.x > width - 22 || f.y < 55 || f.y > height + 54) {
-        const x = clamp(f.x, this.view.x+28, this.view.x+width/this.view.zoom-28);
-        const y = clamp(f.y > height ? f.y - 35 : f.y - 25, this.view.y+31, this.view.y+height/this.view.zoom-110);
+        const x = clamp(f.x, 28, width-28);
+        const y = clamp(f.y > height ? f.y - 35 : f.y - 25, 31, height-110);
         art.oval(ctx, x, y, 17, 17, "#2a1b3d", color, 3);
         ctx.fillStyle = color;
         ctx.font = "900 14px system-ui";
@@ -1633,6 +1688,16 @@ window.RumbleMatch = (() => {
       }
       const m = f.move;
       if (!this.impact && f.invulnerable && Math.floor(this.tickNumber/4)%2) ctx.globalAlpha = .57;
+      if (m?.route==="tether" && f.attack.edge && f.moveFrame<19) {
+        const edge=f.attack.edge;
+        const path=[[f.x,centerY],[(edge.x+f.x)/2,(edge.y+centerY)/2+6],[edge.x,edge.y]];
+        art.line(ctx,path,"#a01860",5);
+        art.line(ctx,path,"#ffabcd",2);
+        art.drawItem(ctx,"hook",edge.x,edge.y,f.facing,time);
+      }
+      if (f.character.id==="ava" && m && !m.throw && m.key!=="grab") {
+        art.drawBrawler(ctx,f,this.box(f,m),time);
+      }
       const away = f.character.item === "mae" && this.projectiles.some(p => p.source===f && p.item==="mae");
       const progress = m ? .18*Math.min(1,f.moveFrame/m.start) + .24*Math.max(0,(f.moveFrame-m.start)/(m.time-m.start)) :
         (this.tickNumber-f.animationStart)/60;
@@ -1662,10 +1727,8 @@ window.RumbleMatch = (() => {
       if (f.character.id==="brant" && m && (m.phase || m.boost || m.shot || m.guard || m.smash)) {
         art.drawCode(ctx,f,m,this.config.reduceMotion);
       }
+      if (f.character.id==="ava" && f.charging) art.drawBrawler(ctx,f,null,time);
       if (m?.aimFrames) art.drawRifle(ctx,f,rifleX(f),rifleY(f));
-      if (f.character.id==="ava" && (f.charging || (m && !m.throw && m.key!=="grab"))) {
-        art.drawMagic(ctx,f,m ? this.box(f,m) : null,time);
-      }
       if (m && live(f) && (m.bite || m.claw)) art.drawFangs(ctx,f,this.box(f,m));
       if (f.shielding || (live(f) && m.guard)) {
         art.drawShield(ctx,f,centerY,color,this.config.reduceMotion);
@@ -1676,7 +1739,7 @@ window.RumbleMatch = (() => {
         art.star(ctx,f.x+(top ? 0 : (f.width/2+7)*f.facing),
           top ? f.y-f.height-4 : low ? f.y-7 : centerY,7+f.charge*.24,f.character.kit.theme.color,time*4);
       }
-      if (m && live(f) && !m.shot && !m.guard && !m.throw) {
+      if (m && f.character.id!=="ava" && live(f) && !m.shot && !m.guard && !m.throw) {
         const b = this.box(f,m);
         ctx.save();
         ctx.translate(b.x,b.y);
